@@ -1,0 +1,10 @@
+# Converted from leaves.glb for Gazebo compatibility.
+
+newmtl PineTree_Leaves
+Ka 0.2 0.2 0.2
+Kd 0.700000 0.820000 0.600000
+Ks 0.1 0.1 0.1
+Ns 10
+d 1.0000
+illum 2
+map_Kd textures/PineTree_Leaves.png

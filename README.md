@@ -25,9 +25,12 @@ robot-description package. It adds:
 
 ## Dependencies
 
-ROS 2 Lyrical with Gazebo Sim 10, or ROS 2 Jazzy with Gazebo Sim 8. The
-ACORN robot description and RealSense D435 model are vendored in this package;
-no external robot-description package is needed.
+ROS 2 Lyrical with Gazebo Sim 10, ROS 2 Jazzy with Gazebo Sim 8, or ROS 2
+Humble with Gazebo Sim 6 (Ignition Fortress). The launch file and SDF helper
+automatically use `gz sim` / `gz service` / `gz sdf` on Lyrical and Jazzy, and
+`ign gazebo` / `ign service` / `ign sdf` on Humble. The ACORN robot description
+and RealSense D435 model are vendored in this package; no external
+robot-description package is needed.
 
 The Ouster lidar backend is selected with the `lidar_backend` launch argument.
 The launch defaults to rmagine **Embree** (CPU); `lidar_backend:=optix`
@@ -89,7 +92,8 @@ ros2 launch acorn_maize_racer_gazebo acorn_race_track.launch.py
 
 Select a different Ouster backend with `lidar_backend:=optix`,
 `lidar_backend:=vulkan`, or `lidar_backend:=gpu`. The default is
-`lidar_backend:=embree`.
+`lidar_backend:=embree`. On ROS 2 Humble the launch automatically starts
+`ign gazebo` (Fortress) instead of `gz sim`.
 
 Important launch arguments (see `--show-args` for the full list):
 
@@ -220,6 +224,11 @@ with `track_layout_out:=/path/to/layout.json`. The race border geometry comes
 from `scripts/race_track_geometry.py` and `scripts/race_track_border.py`;
 `scripts/generate_maize_field.py` is included as an imported helper module for
 the shared scene, terrain, actor and proxy helpers.
+
+Scenery models (trees, pines, bushes, rocks, grass, hay bales) are stored as
+OBJ/MTL with extracted PNG textures rather than GLB. Gazebo Sim 6 (Fortress on
+Humble) does not load `.glb` meshes; the OBJ assets render identically on
+Humble, Jazzy and Lyrical.
 
 ## How the differential drive is simulated
 
@@ -455,13 +464,25 @@ ros2 launch acorn_maize_racer_gazebo acorn_race_track.launch.py \
 
 ## Tested configurations
 
-The race-track package is validated with ROS 2 Lyrical and Gazebo Sim 10.5:
+The race-track package is validated with Dockerized `colcon build` and pytest
+on all three distributions, including headless simulation tests and real GUI
+launches (Gazebo GUI + RViz2 on an X11 display with GPU OpenGL):
+
+| ROS 2 distribution | Gazebo | CLI | Validation |
+|---|---|---|---|
+| Humble (Ubuntu 22.04, Python 3.10) | Sim 6.18 (Fortress) | `ign` | build, unit tests, headless steering test, Gazebo GUI + RViz2 GUI |
+| Jazzy (Ubuntu 24.04, Python 3.12) | Sim 8.15 (Harmonic) | `gz` | build, unit tests, headless steering test, Gazebo GUI + RViz2 GUI |
+| Lyrical (Ubuntu 26.04, Python 3.14) | Sim 10.5 | `gz` | build, unit tests, headless steering test, Gazebo GUI + RViz2 GUI |
+
+Tests:
 
 - `test/test_race_track.py`: generator, caching, border and layout checks
 - `test/test_steering.py`: wheel geometry/calibration and smooth wheel
   collision checks
 - `test/test_steering_sim.py`: headless Gazebo turn-in-place regression test
-  for `acorn_race_track.launch.py`
+  for `acorn_race_track.launch.py` (on Humble, where the Gazebo Python
+  transport bindings are not installed by default, the test validates the
+  commanded turn through `/odom` instead of the direct Gazebo pose topic)
 
 ## Maintainer
 

@@ -16,6 +16,7 @@ acorn description are replaced by the RealSense D435 meshes in the wrapper.
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,6 +35,17 @@ SIMPLE_CAMERA_LINKS = (
     "camera_right_link",
     "camera_right_lens_link",
 )
+
+
+
+def gazebo_sdf_command(urdf_path):
+    """Return the distro-appropriate Gazebo CLI SDF conversion command."""
+    if shutil.which("gz"):
+        return ["gz", "sdf", "-p", urdf_path]
+    if shutil.which("ign"):
+        return ["ign", "sdf", "-p", urdf_path]
+    raise RuntimeError(
+        "No Gazebo SDF tool found (expected 'gz sdf' or 'ign sdf').")
 
 
 def run_command(command):
@@ -237,7 +249,7 @@ def main():
         urdf_path = urdf_file.name
 
     try:
-        sdf = run_command(["gz", "sdf", "-p", urdf_path])
+        sdf = run_command(gazebo_sdf_command(urdf_path))
     finally:
         try:
             os.unlink(urdf_path)

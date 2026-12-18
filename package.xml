@@ -11,10 +11,13 @@
   <license>BSD-3-Clause</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
-  <build_depend>gz_sim_vendor</build_depend>
-  <build_depend>gz_plugin_vendor</build_depend>
-  <build_depend>gz_transport_vendor</build_depend>
-  <build_depend>gz_msgs_vendor</build_depend>
+  <!-- Gazebo generation is detected in CMakeLists.txt: versionless vendor
+       packages on Lyrical, gz-sim8 on Jazzy/Harmonic, ignition-gazebo6 on
+       Humble/Fortress. -->
+  <build_depend condition="$ROS_DISTRO == 'humble'">ignition-gazebo6</build_depend>
+  <build_depend condition="$ROS_DISTRO == 'humble'">ignition-plugin1</build_depend>
+  <build_depend condition="$ROS_DISTRO != 'humble'">gz_sim_vendor</build_depend>
+  <build_depend condition="$ROS_DISTRO != 'humble'">gz_plugin_vendor</build_depend>
 
   <exec_depend>acorn_differential_drive</exec_depend>
   <exec_depend>roboteq_msgs</exec_depend>
@@ -23,10 +26,9 @@
 
   <exec_depend>ros_gz_sim</exec_depend>
   <exec_depend>ros_gz_bridge</exec_depend>
-  <exec_depend>gz_sim_vendor</exec_depend>
-  <exec_depend>gz_plugin_vendor</exec_depend>
-  <exec_depend>gz_transport_vendor</exec_depend>
-  <exec_depend>gz_msgs_vendor</exec_depend>
+  <exec_depend condition="$ROS_DISTRO == 'humble'">ignition-gazebo6</exec_depend>
+  <exec_depend condition="$ROS_DISTRO != 'humble'">gz_sim_vendor</exec_depend>
+  <exec_depend condition="$ROS_DISTRO != 'humble'">gz_plugin_vendor</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>xacro</exec_depend>
 

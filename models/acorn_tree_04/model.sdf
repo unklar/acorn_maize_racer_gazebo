@@ -6,12 +6,12 @@
       <visual name="bark">
         <pose>0 0 0 1.5708 0 0</pose>
         <cast_shadows>true</cast_shadows>
-        <geometry><mesh><uri>model://acorn_tree_04/meshes/bark.glb</uri></mesh></geometry>
+        <geometry><mesh><uri>model://acorn_tree_04/meshes/bark.obj</uri></mesh></geometry>
       </visual>
       <visual name="leaves">
         <pose>0 0 0 1.5708 0 0</pose>
         <cast_shadows>true</cast_shadows>
-        <geometry><mesh><uri>model://acorn_tree_04/meshes/leaves.glb</uri></mesh></geometry>
+        <geometry><mesh><uri>model://acorn_tree_04/meshes/leaves.obj</uri></mesh></geometry>
       </visual>
     </link>
   </model>

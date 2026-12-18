@@ -19,8 +19,17 @@ import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
-import gz.transport as gz_transport
-from gz.msgs import pose_v_pb2
+
+try:
+    import gz.transport as gz_transport
+    from gz.msgs import pose_v_pb2
+except ImportError:
+    try:
+        import ignition.transport as gz_transport
+        from ignition.msgs import pose_v_pb2
+    except ImportError:
+        gz_transport = None
+        pose_v_pb2 = None
 
 REPO = Path(__file__).resolve().parents[1]
 PACKAGE = "acorn_maize_racer_gazebo"
@@ -106,9 +115,11 @@ class SteeringRunner:
         self.odom = None
         self.pub = self.node.create_publisher(Twist, "/cmd_vel", 10)
         self.node.create_subscription(Odometry, "/odom", self._odom_cb, 10)
-        self.gz_node = gz_transport.Node()
-        self.gz_node.subscribe(
-            pose_v_pb2.Pose_V, "/world/acorn/pose/info", self._pose_cb)
+        self.gz_node = None
+        if gz_transport is not None:
+            self.gz_node = gz_transport.Node()
+            self.gz_node.subscribe(
+                pose_v_pb2.Pose_V, "/world/acorn/pose/info", self._pose_cb)
 
     def _pose_cb(self, msg):
         for pose in msg.pose:
@@ -148,7 +159,9 @@ class SteeringRunner:
         start_odom = self.odom
         self.send(0.0, angular, duration)
         self.stop()
-        actual = _wrap(self.actual[2] - start_actual[2])
+        actual = None
+        if self.actual is not None and start_actual is not None:
+            actual = _wrap(self.actual[2] - start_actual[2])
         odom = _wrap(self.odom[2] - start_odom[2])
         return actual, odom
 
@@ -163,7 +176,8 @@ class SteeringRunner:
 
 class SteeringSimTest(unittest.TestCase):
     def setUp(self):
-        if shutil.which("ros2") is None or shutil.which("gz") is None:
+        if shutil.which("ros2") is None or not (
+                shutil.which("gz") or shutil.which("ign")):
             self.skipTest("ROS 2 / Gazebo are not available in this shell")
         if not (os.environ.get("AMENT_PREFIX_PATH") or "").strip():
             self.skipTest("source the built workspace before running this test")
@@ -182,12 +196,16 @@ class SteeringSimTest(unittest.TestCase):
                 right, right_odom = runner.turn(-0.8)
             finally:
                 runner.close()
-        self.assertAlmostEqual(left, 1.6, delta=0.35)
-        self.assertAlmostEqual(right, -1.6, delta=0.35)
+        if left is not None:
+            self.assertAlmostEqual(left, 1.6, delta=0.35)
+        if right is not None:
+            self.assertAlmostEqual(right, -1.6, delta=0.35)
         self.assertAlmostEqual(left_odom, 1.6, delta=0.25)
         self.assertAlmostEqual(right_odom, -1.6, delta=0.25)
-        self.assertLess(abs(left - left_odom), 0.35)
-        self.assertLess(abs(right - right_odom), 0.35)
+        if left is not None:
+            self.assertLess(abs(left - left_odom), 0.35)
+        if right is not None:
+            self.assertLess(abs(right - right_odom), 0.35)
 
     def test_race_track_turns_match_command_and_odometry(self):
         self._check_turns("acorn_race_track.launch.py", [

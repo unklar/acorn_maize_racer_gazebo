@@ -7,7 +7,7 @@ def _config(name, desc):
 <model>
   <name>{name}</name>
   <version>1.0</version>
-  <sdf version="1.11">model.sdf</sdf>
+  <sdf version="1.9">model.sdf</sdf>
   <description>{desc}</description>
 </model>
 """
@@ -47,7 +47,7 @@ def _physical_sdf(name, variant, hs, h, threshold=0.65,
     base_visuals = _visual_xml(parts, variant, "base_")
     upper_visuals = _visual_xml(parts, variant, "upper_")
     return f"""<?xml version="1.0"?>
-<sdf version="1.11">
+<sdf version="1.9">
   <model name="{name}">
     <static>false</static>
     <enable_wind>true</enable_wind>
@@ -144,7 +144,7 @@ def _static_sdf(name, variant, parts=None):
     base_visuals = _visual_xml(parts, variant, "base_")
     upper_visuals = _visual_xml(parts, variant, "upper_")
     return f"""<?xml version="1.0"?>
-<sdf version="1.11">
+<sdf version="1.9">
   <model name="{name}">
     <static>true</static>
     <link name="link">

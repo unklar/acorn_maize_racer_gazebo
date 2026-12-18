@@ -12,7 +12,6 @@
 #include <gz/math/Pose3.hh>
 #include <gz/math/Quaternion.hh>
 #include <gz/math/Vector3.hh>
-#include <gz/plugin/Register.hh>
 #include <gz/sim/EntityComponentManager.hh>
 #include <gz/sim/Link.hh>
 #include <gz/sim/Model.hh>
@@ -24,6 +23,8 @@
 #include <gz/sim/components/ParentEntity.hh>
 #include <gz/sim/components/Pose.hh>
 #include <gz/sim/components/Visual.hh>
+
+#include "gz_compat.hpp"
 
 namespace acorn
 {
@@ -81,7 +82,7 @@ class RaceMaizeBorder
     this->interactionRadius = std::max(1.0, this->interactionRadius);
     if (!this->LoadPlants())
       return;
-    gzmsg << "RaceMaizeBorder: loaded " << this->plants.size()
+    ACORN_GZ_MSG << "RaceMaizeBorder: loaded " << this->plants.size()
           << " border plants (threshold=" << this->threshold
           << " rad, radius=" << this->interactionRadius << " m)"
           << std::endl;
@@ -182,7 +183,7 @@ class RaceMaizeBorder
         {
           plant.broken = true;
           plant.velocity = std::max(plant.velocity, 0.5);
-          gzmsg << "RaceMaizeBorder: broke " << plant.visualName
+          ACORN_GZ_MSG << "RaceMaizeBorder: broke " << plant.visualName
                 << " (angle=" << plant.angle << " rad)" << std::endl;
         }
         if (!contact && plant.angle <= 1e-4 && std::abs(plant.velocity) < 1e-3)
@@ -217,13 +218,13 @@ class RaceMaizeBorder
   {
     if (this->plantsFile.empty())
     {
-      gzerr << "RaceMaizeBorder: missing <plants_file>" << std::endl;
+      ACORN_GZ_ERR << "RaceMaizeBorder: missing <plants_file>" << std::endl;
       return false;
     }
     std::ifstream stream(this->plantsFile);
     if (!stream)
     {
-      gzerr << "RaceMaizeBorder: cannot open [" << this->plantsFile << "]"
+      ACORN_GZ_ERR << "RaceMaizeBorder: cannot open [" << this->plantsFile << "]"
             << std::endl;
       return false;
     }
@@ -290,7 +291,7 @@ class RaceMaizeBorder
       }
     }
     this->borderLink = link;
-    gzmsg << "RaceMaizeBorder: resolved " << found << " / "
+    ACORN_GZ_MSG << "RaceMaizeBorder: resolved " << found << " / "
           << this->plants.size() << " plant visuals" << std::endl;
   }
 
@@ -336,9 +337,9 @@ class RaceMaizeBorder
 };
 }  // namespace acorn
 
-GZ_ADD_PLUGIN(acorn::RaceMaizeBorder,
+ACORN_GZ_ADD_PLUGIN(acorn::RaceMaizeBorder,
               gz::sim::System,
               gz::sim::ISystemConfigure,
               gz::sim::ISystemPreUpdate)
 
-GZ_ADD_PLUGIN_ALIAS(acorn::RaceMaizeBorder, "acorn::RaceMaizeBorder")
+ACORN_GZ_ADD_PLUGIN_ALIAS(acorn::RaceMaizeBorder, "acorn::RaceMaizeBorder")

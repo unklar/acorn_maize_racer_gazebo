@@ -9,7 +9,6 @@
 #include <gz/common/Console.hh>
 #include <gz/math/Pose3.hh>
 #include <gz/math/Quaternion.hh>
-#include <gz/plugin/Register.hh>
 #include <gz/sim/EntityComponentManager.hh>
 #include <gz/sim/Model.hh>
 #include <gz/sim/System.hh>
@@ -21,6 +20,7 @@
 #include <gz/sim/components/Pose.hh>
 
 #include "actor_trajectory.hh"
+#include "gz_compat.hpp"
 
 namespace acorn
 {
@@ -81,7 +81,7 @@ class ActorProxy
       this->tracks.push_back(std::move(track));
     }
     (void)_ecm;
-    gzmsg << "ActorProxy: tracking " << this->tracks.size()
+    ACORN_GZ_MSG << "ActorProxy: tracking " << this->tracks.size()
           << " human(s) for the lidar map" << std::endl;
   }
 
@@ -152,7 +152,7 @@ class ActorProxy
     _track.trajectory.Load(actorComp->Data());
     if (_track.trajectory.Empty())
     {
-      gzwarn << "ActorProxy: actor [" << _track.actorName
+      ACORN_GZ_WARN << "ActorProxy: actor [" << _track.actorName
              << "] has no trajectory; leaving its proxy fixed." << std::endl;
     }
 
@@ -165,9 +165,9 @@ class ActorProxy
 };
 }  // namespace acorn
 
-GZ_ADD_PLUGIN(acorn::ActorProxy,
+ACORN_GZ_ADD_PLUGIN(acorn::ActorProxy,
               gz::sim::System,
               gz::sim::ISystemConfigure,
               gz::sim::ISystemPreUpdate)
 
-GZ_ADD_PLUGIN_ALIAS(acorn::ActorProxy, "acorn::ActorProxy")
+ACORN_GZ_ADD_PLUGIN_ALIAS(acorn::ActorProxy, "acorn::ActorProxy")

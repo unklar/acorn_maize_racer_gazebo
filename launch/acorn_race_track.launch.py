@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,27 @@ def _bool_param(name):
 
 def _float_param(name):
     return ParameterValue(LaunchConfiguration(name), value_type=float)
+
+
+
+def _gazebo_sim_command():
+    """Return the Gazebo Sim CLI prefix for this ROS distribution."""
+    if shutil.which("gz"):
+        return ["gz", "sim"]
+    if shutil.which("ign"):
+        return ["ign", "gazebo"]
+    raise RuntimeError(
+        "No Gazebo Sim CLI found (expected 'gz' or 'ign'). Install ros_gz_sim.")
+
+
+def _gazebo_service_command():
+    """Return the Gazebo service CLI command and message type names."""
+    if shutil.which("gz"):
+        return ["gz", "service"], "gz.msgs.WorldControl", "gz.msgs.Boolean"
+    if shutil.which("ign"):
+        return ["ign", "service"], "ignition.msgs.WorldControl", "ignition.msgs.Boolean"
+    raise RuntimeError(
+        "No Gazebo service CLI found (expected 'gz' or 'ign'). Install ros_gz_sim.")
 
 
 # launch argument name -> race generator CLI flag
@@ -103,17 +125,30 @@ def generate_launch_description():
         os.path.dirname(pkg_share),
         os.path.join(pkg_share, "models"),
     ]
-    existing_resource_path = os.environ.get("GZ_SIM_RESOURCE_PATH", "")
+    existing_resource_path = os.pathsep.join(
+        path for path in (
+            os.environ.get("GZ_SIM_RESOURCE_PATH", ""),
+            os.environ.get("IGN_GAZEBO_RESOURCE_PATH", ""),
+        ) if path
+    )
     if existing_resource_path:
         resource_paths.append(existing_resource_path)
     gz_resource_path = os.pathsep.join(resource_paths)
     os.environ["GZ_SIM_RESOURCE_PATH"] = gz_resource_path
+    os.environ["IGN_GAZEBO_RESOURCE_PATH"] = gz_resource_path
 
     plugin_path = os.path.join(pkg_prefix, "lib", "acorn_maize_racer_gazebo")
-    existing_plugin_path = os.environ.get("GZ_SIM_SYSTEM_PLUGIN_PATH", "")
-    os.environ["GZ_SIM_SYSTEM_PLUGIN_PATH"] = (
+    existing_plugin_path = os.pathsep.join(
+        path for path in (
+            os.environ.get("GZ_SIM_SYSTEM_PLUGIN_PATH", ""),
+            os.environ.get("IGN_GAZEBO_SYSTEM_PLUGIN_PATH", ""),
+        ) if path
+    )
+    plugin_path_value = (
         plugin_path +
         (os.pathsep + existing_plugin_path if existing_plugin_path else ""))
+    os.environ["GZ_SIM_SYSTEM_PLUGIN_PATH"] = plugin_path_value
+    os.environ["IGN_GAZEBO_SYSTEM_PLUGIN_PATH"] = plugin_path_value
 
     xacro_file = os.path.join(pkg_share, "urdf", "acorn_gazebo.urdf.xacro")
     bridge_config = os.path.join(pkg_share, "config", "acorn_bridge.yaml")
@@ -301,25 +336,38 @@ def generate_launch_description():
             robot_description = ParameterValue(
                 description_file.read(), value_type=str)
 
+        gazebo_sim = _gazebo_sim_command()
+        service_cli, control_type, bool_type = _gazebo_service_command()
         set_env = SetEnvironmentVariable(
             name="GZ_SIM_RESOURCE_PATH", value=resource_path)
-        gz_env = {"GZ_SIM_RESOURCE_PATH": resource_path}
+        set_ign_env = SetEnvironmentVariable(
+            name="IGN_GAZEBO_RESOURCE_PATH", value=resource_path)
+        set_plugin_env = SetEnvironmentVariable(
+            name="GZ_SIM_SYSTEM_PLUGIN_PATH", value=plugin_path_value)
+        set_ign_plugin_env = SetEnvironmentVariable(
+            name="IGN_GAZEBO_SYSTEM_PLUGIN_PATH", value=plugin_path_value)
+        gz_env = {
+            "GZ_SIM_RESOURCE_PATH": resource_path,
+            "IGN_GAZEBO_RESOURCE_PATH": resource_path,
+            "GZ_SIM_SYSTEM_PLUGIN_PATH": plugin_path_value,
+            "IGN_GAZEBO_SYSTEM_PLUGIN_PATH": plugin_path_value,
+        }
         gz_server = ExecuteProcess(
-            cmd=["gz", "sim", "-s", "-r", "-v", "4", world],
+            cmd=gazebo_sim + ["-s", "-r", "-v", "4", world],
             output="screen", additional_env=gz_env)
         gz_gui = TimerAction(
             period=4.0,
             actions=[ExecuteProcess(
-                cmd=["gz", "sim", "-g", "-v", "4", world],
+                cmd=gazebo_sim + ["-g", "-v", "4", world],
                 output="screen", additional_env=gz_env,
                 condition=IfCondition(LaunchConfiguration("gui")))])
         unpause_gazebo = TimerAction(
             period=5.0,
             actions=[ExecuteProcess(
-                cmd=["gz", "service", "-s",
+                cmd=service_cli + ["-s",
                      ["/world/", LaunchConfiguration("world_name"), "/control"],
-                     "--reqtype", "gz.msgs.WorldControl",
-                     "--reptype", "gz.msgs.Boolean",
+                     "--reqtype", control_type,
+                     "--reptype", bool_type,
                      "--timeout", "5000", "--req", "pause: false"],
                 output="screen")],
             condition=IfCondition(LaunchConfiguration("gui")))
@@ -370,7 +418,8 @@ def generate_launch_description():
             output="screen", arguments=["-d", selected_rviz_config],
             parameters=[{"use_sim_time": _bool_param("rviz_use_sim_time")}],
             condition=IfCondition(LaunchConfiguration("rviz")))
-        return [set_env, log, log_track, gz_server, gz_gui, unpause_gazebo,
+        return [set_env, set_ign_env, set_plugin_env, set_ign_plugin_env,
+                log, log_track, gz_server, gz_gui, unpause_gazebo,
                 robot_state_publisher, spawn, bridge, roboteq_sim_bridge,
                 depth_converter, differential_drive, rviz]
 
