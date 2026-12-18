@@ -15,7 +15,7 @@
        packages on Lyrical, gz-sim8 on Jazzy/Harmonic, ignition-gazebo6 on
        Humble/Fortress. -->
   <build_depend condition="$ROS_DISTRO == 'humble'">ignition-gazebo6</build_depend>
-  <build_depend condition="$ROS_DISTRO == 'humble'">ignition-plugin1</build_depend>
+  <build_depend condition="$ROS_DISTRO == 'humble'">ignition-plugin</build_depend>
   <build_depend condition="$ROS_DISTRO != 'humble'">gz_sim_vendor</build_depend>
   <build_depend condition="$ROS_DISTRO != 'humble'">gz_plugin_vendor</build_depend>
 

@@ -33,24 +33,44 @@ def _float_param(name):
 
 
 
-def _gazebo_sim_command():
-    """Return the Gazebo Sim CLI prefix for this ROS distribution."""
-    if shutil.which("gz"):
-        return ["gz", "sim"]
-    if shutil.which("ign"):
-        return ["ign", "gazebo"]
+def _gazebo_cli():
+    """Return the working Gazebo Sim CLI ('gz' or 'ign').
+
+    Gazebo Classic also installs a 'gz' executable, so presence of 'gz' alone
+    is not enough to distinguish the CLI generation.
+    """
+    for cli, args in (("gz", ["sim", "--versions"]),
+                      ("ign", ["gazebo", "--versions"])):
+        executable = shutil.which(cli)
+        if not executable:
+            continue
+        try:
+            result = subprocess.run(
+                [executable, *args],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if result.returncode == 0:
+            return cli
     raise RuntimeError(
         "No Gazebo Sim CLI found (expected 'gz' or 'ign'). Install ros_gz_sim.")
 
 
+def _gazebo_sim_command():
+    """Return the Gazebo Sim CLI prefix for this ROS distribution."""
+    if _gazebo_cli() == "gz":
+        return ["gz", "sim"]
+    return ["ign", "gazebo"]
+
+
 def _gazebo_service_command():
     """Return the Gazebo service CLI command and message type names."""
-    if shutil.which("gz"):
+    if _gazebo_cli() == "gz":
         return ["gz", "service"], "gz.msgs.WorldControl", "gz.msgs.Boolean"
-    if shutil.which("ign"):
-        return ["ign", "service"], "ignition.msgs.WorldControl", "ignition.msgs.Boolean"
-    raise RuntimeError(
-        "No Gazebo service CLI found (expected 'gz' or 'ign'). Install ros_gz_sim.")
+    return ["ign", "service"], "ignition.msgs.WorldControl", "ignition.msgs.Boolean"
 
 
 # launch argument name -> race generator CLI flag
@@ -186,7 +206,7 @@ def generate_launch_description():
         arg("world_name", "acorn",
             "Gazebo world name used by the unpause service"),
         arg("use_sim_time", "true", "Use Gazebo simulation time"),
-        arg("rviz_use_sim_time", "false", "Use simulated time in RViz"),
+        arg("rviz_use_sim_time", "true", "Use simulated time in RViz"),
         arg("gui", "true", "Start the Gazebo GUI"),
         arg("rviz", "true", "Start RViz"),
         arg("rviz_profile", "perf", "RViz display profile: full or perf"),

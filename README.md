@@ -149,7 +149,7 @@ Important launch arguments (see `--show-args` for the full list):
 | `driver_rate`, `driver_timeout` | `50.0`, `0.1` | Real driver loop rate and command timeout |
 | `gui`, `rviz` | `true`, `true` | Start the Gazebo GUI and RViz |
 | `rviz_profile` | `perf` | `perf` (light point-cloud view) or `full` (includes camera images) |
-| `use_sim_time`, `rviz_use_sim_time` | `true`, `false` | Use simulation time |
+| `use_sim_time`, `rviz_use_sim_time` | `true`, `true` | Use simulation time |
 | `world_name` | `acorn` | Gazebo world name used by the unpause service |
 | `race_cache_dir` | `/tmp/acorn_race_track` | Generated world cache directory |
 | `regenerate` | `false` | Ignore the cache and regenerate the race world |

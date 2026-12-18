@@ -38,14 +38,32 @@ SIMPLE_CAMERA_LINKS = (
 
 
 
+def _gazebo_sim_cli():
+    """Return the working Gazebo Sim CLI ('gz' or 'ign')."""
+    for cli, args in (("gz", ["sim", "--versions"]),
+                      ("ign", ["gazebo", "--versions"])):
+        executable = shutil.which(cli)
+        if not executable:
+            continue
+        try:
+            result = subprocess.run(
+                [executable, *args],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if result.returncode == 0:
+            return cli
+    raise RuntimeError(
+        "No Gazebo Sim CLI found (expected 'gz' or 'ign').")
+
+
 def gazebo_sdf_command(urdf_path):
     """Return the distro-appropriate Gazebo CLI SDF conversion command."""
-    if shutil.which("gz"):
-        return ["gz", "sdf", "-p", urdf_path]
-    if shutil.which("ign"):
-        return ["ign", "sdf", "-p", urdf_path]
-    raise RuntimeError(
-        "No Gazebo SDF tool found (expected 'gz sdf' or 'ign sdf').")
+    cli = _gazebo_sim_cli()
+    return [cli, "sdf", "-p", urdf_path]
 
 
 def run_command(command):
