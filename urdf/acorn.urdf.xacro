@@ -1,0 +1,379 @@
+<?xml version="1.0"?>
+<!-- Vendored from osnabotics/fre-acorn-description (BSD-3-Clause). -->
+<robot
+  xmlns:xacro="http://ros.org/wiki/xacro"
+  xmlns:controller="http://playerstage.sourceforge.net/gazebo/xmlschema/#controller"
+  xmlns:interface="http://playerstage.sourceforge.net/gazebo/xmlschema/#interface"
+  xmlns:sensor="http://playerstage.sourceforge.net/gazebo/xmlschema/#sensor"
+  name="acorn">
+
+
+
+  <material name="grey">
+    <color rgba="0.7 0 0 1"/>
+  </material>
+
+  <material name="black">
+    <color rgba="0 0 0 1"/>
+  </material>
+
+  <material name="silver" >
+    <color rgba="0.5 0.5 0.5 1.0" />
+  </material>
+
+  <material name="white" >
+    <color rgba="0.8 0.8 0.8 1" />
+  </material>
+
+  <xacro:include filename="$(find acorn_maize_racer_gazebo)/urdf/common.xacro" />
+  <xacro:include filename="$(find acorn_maize_racer_gazebo)/urdf/imu.gazebo.urdf.xacro" />
+  
+  
+  <xacro:property name="M_PI" value="3.14159265359"/>
+  
+  <xacro:property name="imu_stdev" value="0.00017" />
+  <xacro:property name="body_height" value="0.2"/>
+  <xacro:property name="body_length" value="0.58"/>
+  <xacro:property name="body_width" value="0.22"/>
+  
+  <xacro:property name="axis_front" value="0.15"/>
+  <xacro:property name="axis_back" value="-0.15"/>
+  
+  <xacro:property name="wheel_thickness" value="0.08"/>
+  <xacro:property name="wheel_body_offset" value="${wheel_thickness / 2 + 0.025}"/>
+  <xacro:property name="wheel_radius" value="0.13"/>
+  <xacro:property name="axis_height" value="-0.015"/>
+  <xacro:property name="axis_right" value="${-body_width / 2 - wheel_body_offset}"/>
+  <xacro:property name="axis_left" value="${body_width / 2 + wheel_body_offset}"/>
+  <xacro:property name="axis_length" value="${body_width + 2 * wheel_body_offset}" />
+  <xacro:property name="turning_adaptation" value="2.95" />
+
+  <xacro:property name="laser_x" value="0.345"/>
+  <xacro:property name="laser_z" value="0.035"/>
+
+  <xacro:property name="body_mass" value="25.0"/>
+  <xacro:property name="wheel_mass" value="5.0"/>
+
+  <xacro:property name="imu_width" value="0.036"/>
+  <xacro:property name="imu_length" value="0.038"/>
+  <xacro:property name="imu_height" value="0.012"/>
+
+  <xacro:property name="imu_offset_x" value="0"/>
+  <xacro:property name="imu_offset_y" value="0"/>
+  <xacro:property name="imu_offset_z" value="${- body_height/2 + 0.005 + 0.007}"/>
+
+ 
+  <link name="base_footprint"/>
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://acorn_maize_racer_gazebo/meshes/base_s.stl"/>
+      </geometry>
+      <material name="silver"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <box size="${body_length} ${body_width} ${body_height}"/>
+      </geometry>
+    </collision>
+    <xacro:box_inertial
+      x="${body_length}"
+      y="${body_width}"
+      z="${body_height}"
+      mass="${body_mass}"/>
+  </link>
+  
+  <joint name="base_footprint_to_base_joint" type="fixed">
+    <origin xyz="0 0 ${wheel_radius - axis_height}" rpy="0 0 0" />
+    <parent link="base_footprint"/>
+    <child link="base_link" />
+  </joint>
+
+  <!-- <link name="ruby"/>
+  <joint name="base_link_to_ruby" type="fixed">
+    <origin xyz="0.08 0 0.37" rpy="0 0 0" />
+    <parent link="base_link"/>
+    <child link="ruby" />
+  </joint> -->
+
+  <!--Wheel Macro-->
+  <xacro:macro name="wheel" params="name parent xyz side">
+    <link name="${name}_link">
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <geometry>
+          <mesh filename="package://acorn_maize_racer_gazebo/meshes/${side}_wheel_s.stl"/>
+        </geometry>
+        <material name="black" >
+          <color rgba="0.2 0.2 0.2 0.99" />
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="${M_PI/2} 0 0" />
+        <geometry>
+          <cylinder length="${wheel_thickness}" radius="${wheel_radius}"/>
+        </geometry>
+      </collision>
+      <xacro:cylinder_inertial_with_origin
+        radius="${wheel_radius}"
+        length="${wheel_thickness}"
+        mass="${wheel_mass}" >
+          <origin xyz="0 0 0" rpy="${M_PI/2} 0 0"/>
+      </xacro:cylinder_inertial_with_origin>
+    </link>
+
+    <joint name="${name}_joint" type="continuous">
+      <origin xyz="${xyz}" rpy="0 0 0"/>
+      <parent link="${parent}"/>
+      <child link="${name}_link"/>
+      <axis xyz="0 1 0" rpy="0 0 0"/>
+    </joint>
+
+    <gazebo reference="${name}_link">
+      <mu1 value="1.0"/>
+      <mu2 value="1.0"/>
+      <material>Gazebo/DarkGrey</material>
+      <fdir1 value="1 0 0"/>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:wheel
+    name="left_front_wheel"
+    parent="base_link"
+    xyz="${axis_front} ${axis_left} ${axis_height}"
+    side="left"/>
+
+  <xacro:wheel
+    name="left_rear_wheel"
+    parent="base_link"
+    xyz="${axis_back} ${axis_left} ${axis_height}"
+    side="left" />
+  
+  <xacro:wheel
+    name="right_front_wheel"
+    parent="base_link"
+    xyz="${axis_front} ${axis_right} ${axis_height}"
+    side="right" />
+  
+  <xacro:wheel
+    name="right_rear_wheel"
+    parent="base_link"
+    xyz="${axis_back} ${axis_right} ${axis_height}"
+    side="right" />
+  
+  <!-- Ouster -->
+  <link name="os_sensor" />
+  <joint name="base_link_ouster_joint" type="fixed">
+    <origin xyz="0.03839 0 ${0.49122 - (wheel_radius - axis_height)}" rpy="0 ${M_PI * 20.0/180.0} 0" />
+    <parent link="base_link"/>
+    <child link="os_sensor" />
+  </joint>
+
+  <!-- <xacro:sick_tim551 -->
+  <!--   name="laser_front" -->
+  <!--   ros_topic="/scan_tim" -->
+  <!--   min_angle="${-M_PI/2.0}" -->
+  <!--   max_angle="${M_PI/2.0}" /> -->
+
+  <!-- <joint name="laser_front_base_joint" type="fixed"> -->
+  <!--   <parent link="base_link" /> -->
+  <!--   <child link="laser_front_mount_link" /> -->
+  <!--   <origin xyz="${laser_x} 0 ${laser_z}" rpy="0 0 0"/> -->
+  <!-- </joint> -->
+
+  <link name="imu">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <box size="${imu_length} ${imu_width} ${imu_height}"/>
+      </geometry>
+      <material name="white" />
+    </visual>
+  </link>
+  
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="imu" />
+    <origin
+      xyz=" ${imu_offset_x}
+            ${imu_offset_y}
+            ${imu_offset_z}"
+      rpy="${M_PI} -0.01 0" />
+  </joint>
+
+  <!-- inertial measurement unit for gazebo -->
+  <xacro:imu_gazebo link="imu" imu_topic="/model/acorn/imu/data" update_rate="100.0" stdev="${imu_stdev}" />
+
+  <xacro:macro name="my_camera" params="name parent xyz rpy fov width height">
+    <link name="camera_${name}_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <mass value="1e-5" />
+        <inertia ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0.0" rpy="0 0 0" />
+        <geometry>
+          <box size="0.02 0.08 0.03" />
+        </geometry>
+        <material name="CamGray">
+          <color rgba="0.6 0.6 0.6 1.0" />
+        </material>
+      </visual>
+    </link>
+
+    <link name="camera_${name}_lens_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <mass value="1e-5" />
+        <inertia ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6" />
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 ${M_PI/2} 0" />
+        <geometry>
+          <cylinder radius="0.01" length="0.01" />
+        </geometry>
+        <material name="CamBlack">
+          <color rgba="0 0 0 1.0" />
+        </material>
+      </visual>
+    </link>
+
+    <link name="camera_${name}_optical_link" />
+    <link name="camera_${name}_color_optical_link" />
+
+    <joint name="camera_${name}_lens_to_camera_${name}_base_joint" type="fixed">
+      <parent link="camera_${name}_link" />
+      <child link="camera_${name}_lens_link" />
+      <origin xyz="0.015 0 0" rpy="0 0 0" />
+    </joint>
+
+    <joint name="camera_${name}_optical_to_camera_${name}_base_joint" type="fixed">
+      <parent link="camera_${name}_link" />
+      <child link="camera_${name}_optical_link" />
+      <origin xyz="0 0 0" rpy="-${M_PI/2} 0 -${M_PI/2}" />
+    </joint>
+
+    <joint name="camera_${name}_color_optical_to_camera_${name}_base_joint" type="fixed">
+      <parent link="camera_${name}_link" />
+      <child link="camera_${name}_color_optical_link" />
+      <origin xyz="0 0 0" rpy="-${M_PI/2} 0 -${M_PI/2}" />
+    </joint>
+
+    <joint name="camera_${name}_base_to_base_joint" type="fixed">
+      <parent link="${parent}" />
+      <child link="camera_${name}_link" />
+      <origin xyz="${xyz}" rpy="${rpy}" />
+    </joint>
+  </xacro:macro>
+
+  <xacro:my_camera
+    name="left"
+    parent="base_footprint"
+    xyz="0.0 0.20 0.386474"
+    rpy="0.0 0.6 ${M_PI / 2}"
+    fov="${69*M_PI/180}"
+    width="1920"
+    height="1080" />
+
+  <xacro:my_camera
+    name="right"
+    parent="base_footprint"
+    xyz="0.0 -0.20 0.381066"
+    rpy="-0.0 0.6 ${-M_PI / 2}"
+    fov="${69*M_PI/180}"
+    width="1920"
+    height="1080" />
+
+  <gazebo>
+    <plugin
+      filename="libgz-sim-diff-drive-system.so"
+      name="gz::sim::systems::DiffDrive">
+
+      <num_wheel_pairs>2</num_wheel_pairs>
+      <!-- wheels0 -->
+      <left_joint>left_front_wheel_joint</left_joint>
+      <right_joint>right_front_wheel_joint</right_joint>
+      <wheel_separation>${axis_length}</wheel_separation>
+      <wheel_radius>${wheel_radius}</wheel_radius>
+
+      <!-- wheels1-->
+      <left_joint>left_rear_wheel_joint</left_joint>
+      <right_joint>right_rear_wheel_joint</right_joint>
+      <wheel_separation>${axis_length}</wheel_separation>
+      <wheel_radius>${wheel_radius}</wheel_radius>
+
+      <frame_id>odom</frame_id>
+      <child_frame_id>base_footprint</child_frame_id>
+
+      <odom_publish_frequency>100</odom_publish_frequency>
+      <tf_topic>/model/robot/tf_odom</tf_topic>
+    </plugin>
+  </gazebo>
+
+  <gazebo reference="os_sensor">
+    <sensor type="gpu_lidar" name="os_sensor">
+      <plugin
+        filename="libgz-sim-sensors-system.so"
+        name="gz::sim::systems::Sensors">
+        <render_engine>ogre2</render_engine>
+      </plugin>
+      <always_on>true</always_on>
+      <update_rate>10</update_rate>
+      <pose>0 0 0 0 0 0</pose>
+      <visualize>false</visualize>
+      <topic>/model/acorn/ouster</topic>
+      <frame_id>os_sensor</frame_id>
+      <gz_frame_id>os_sensor</gz_frame_id>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>512</samples>
+            <min_angle>-${M_PI}</min_angle>
+            <max_angle>${M_PI}</max_angle>
+          </horizontal>
+          <vertical>
+            <samples>128</samples>
+            <min_angle>-${22.5 * M_PI / 180}</min_angle>
+            <max_angle>${22.5 * M_PI / 180}</max_angle>
+          </vertical>
+        </scan>
+        <range>
+          <min>0.3</min>
+          <max>120</max>
+          <resolution>0.01</resolution>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.01</stddev>
+        </noise>
+      </lidar>
+    </sensor>
+  </gazebo>
+
+  <gazebo>
+    <plugin
+      filename="libgz-sim-joint-state-publisher-system.so"
+      name="gz::sim::systems::JointStatePublisher">
+      <joint_name>right_front_wheel_joint</joint_name>
+      <joint_name>left_front_wheel_joint</joint_name>
+      <joint_name>right_rear_wheel_joint</joint_name>
+      <joint_name>left_rear_wheel_joint</joint_name>
+      <topic>joint_states</topic>
+    </plugin>
+  </gazebo>
+
+  <gazebo>
+    <plugin
+      filename="libgz-sim-pose-publisher-system.so"
+      name="gz::sim::systems::PosePublisher">
+      <use_pose_vector_msg>true</use_pose_vector_msg>
+      <publish_nested_model_pose>true</publish_nested_model_pose>
+      <static_publisher>true</static_publisher>
+    </plugin>
+  </gazebo>
+
+</robot>

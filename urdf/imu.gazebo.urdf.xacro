@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+
+<robot xmlns:controller="http://playerstage.sourceforge.net/gazebo/xmlschema/#controller"
+       xmlns:interface="http://playerstage.sourceforge.net/gazebo/xmlschema/#interface"
+       xmlns:xacro="http://ros.org/wiki/xacro">
+
+  <xacro:macro name="imu_gazebo" params="link imu_topic update_rate stdev">
+    <gazebo reference="${link}">
+      <sensor name="imu" type="imu">
+        <always_on>1</always_on>
+        <update_rate>${update_rate}</update_rate>
+        <visualize>false</visualize>
+        <topic>${imu_topic}</topic>
+        <frame_id>imu</frame_id>
+        <gz_frame_id>imu</gz_frame_id>
+        <ign_frame_id>imu</ign_frame_id>
+        <plugin
+          filename="gz-sim-imu-system"
+          name="gz::sim::systems::Imu">
+        </plugin>
+        <imu>
+          <angular_velocity>
+            <x>
+              <noise type="none"/>
+            </x>
+            <y>
+              <noise type="none"/>
+            </y>
+            <z>
+              <noise type="gaussian">
+                <stddev>${stdev}</stddev>
+              </noise>
+            </z>
+          </angular_velocity>
+        </imu>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+</robot>

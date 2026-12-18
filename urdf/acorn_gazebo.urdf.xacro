@@ -2,10 +2,11 @@
 <robot name="acorn" xmlns:xacro="http://www.ros.org/wiki/xacro" xmlns:gz="http://gazebosim.org/schema">
 
   <!--
-    Gazebo-specific wrapper around the acorn robot description.
+    Gazebo-specific wrapper around the vendored acorn robot description.
 
-    The upstream acorn_description package is intentionally not modified. This
-    file adds the simulation-only pieces:
+    The robot URDF and meshes are bundled in this package (urdf/acorn.urdf.xacro,
+    urdf/common.xacro, urdf/_d435.urdf.xacro and meshes/). This file adds the
+    simulation-only pieces:
       * RealSense D435 body meshes
       * one RGBD sensor (69 deg color + aligned depth) per side
       * one depth camera (87 deg raw depth) per side
@@ -14,8 +15,8 @@
       * per-wheel velocity controllers used by the Roboteq simulation bridge
   -->
 
-  <xacro:include filename="$(find acorn_description)/urdf/acorn.urdf.xacro"/>
-  <xacro:include filename="$(find realsense2_description)/urdf/_d435.urdf.xacro"/>
+  <xacro:include filename="$(find acorn_maize_racer_gazebo)/urdf/acorn.urdf.xacro"/>
+  <xacro:include filename="$(find acorn_maize_racer_gazebo)/urdf/_d435.urdf.xacro"/>
 
   <!-- Real Ouster driver uses os_lidar and os_imu in addition to os_sensor. -->
   <link name="os_lidar"/>
@@ -77,7 +78,7 @@
   <!--
     Rmagine lidar.
 
-    The upstream acorn_description contains a gz gpu_lidar on os_sensor. The
+    The vendored acorn description contains a gz gpu_lidar on os_sensor. The
     launch's SDF post-processor removes that sensor (and its embedded Sensors
     system plugin) so this custom sensor is the only Ouster source. The
     backend-neutral gz:type lets the world's map + sensor system plugins pick
@@ -152,7 +153,7 @@
 
   <!--
     RealSense D435 models. The macro names must not collide with the existing
-    camera_left_link / camera_right_link links in acorn_description.
+    camera_left_link / camera_right_link links in the vendored robot description.
     The origin places the D435 body centre at the old camera-link origin.
   -->
   <xacro:sensor_d435

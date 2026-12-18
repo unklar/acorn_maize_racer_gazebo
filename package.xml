@@ -16,9 +16,7 @@
   <build_depend>gz_transport_vendor</build_depend>
   <build_depend>gz_msgs_vendor</build_depend>
 
-  <exec_depend>acorn_description</exec_depend>
   <exec_depend>acorn_differential_drive</exec_depend>
-  <exec_depend>realsense2_description</exec_depend>
   <exec_depend>roboteq_msgs</exec_depend>
   <exec_depend>rmagine</exec_depend>
   <exec_depend>rmagine_gazebo_plugins</exec_depend>

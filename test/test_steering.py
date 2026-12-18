@@ -53,6 +53,48 @@ class SteeringCalibrationTest(unittest.TestCase):
         self.assertIsNone(root.find('.//cylinder'))
         self.assertIsNotNone(root.find('.//box'))
 
+    def test_robot_model_is_bundled(self):
+        import xml.etree.ElementTree as ET
+        wrapper = REPO / "urdf" / "acorn_gazebo.urdf.xacro"
+        text = wrapper.read_text(encoding="utf-8")
+        self.assertIn(
+            f"$(find {REPO.name})/urdf/acorn.urdf.xacro", text)
+        self.assertIn(
+            f"$(find {REPO.name})/urdf/_d435.urdf.xacro", text)
+        self.assertNotIn("$(find acorn_description)", text)
+        self.assertNotIn("$(find realsense2_description)", text)
+        for rel in (
+            "urdf/acorn.urdf.xacro",
+            "urdf/common.xacro",
+            "urdf/imu.gazebo.urdf.xacro",
+            "urdf/_d435.urdf.xacro",
+            "urdf/_materials.urdf.xacro",
+            "urdf/_usb_plug.urdf.xacro",
+            "meshes/base_s.stl",
+            "meshes/left_wheel_s.stl",
+            "meshes/right_wheel_s.stl",
+            "meshes/d435.dae",
+        ):
+            self.assertTrue((REPO / rel).is_file(), rel)
+        for rel in ("urdf/acorn.urdf.xacro", "urdf/_d435.urdf.xacro",
+                    "urdf/_usb_plug.urdf.xacro"):
+            model_text = (REPO / rel).read_text(encoding="utf-8")
+            self.assertNotIn("package://acorn_description/", model_text)
+            self.assertNotIn("package://realsense2_description/", model_text)
+            self.assertNotIn("$(find acorn_description)", model_text)
+            self.assertNotIn("$(find realsense2_description)", model_text)
+        package_xml = (REPO / "package.xml").read_text(encoding="utf-8")
+        self.assertNotIn("<exec_depend>acorn_description</exec_depend>",
+                         package_xml)
+        self.assertNotIn("<exec_depend>realsense2_description</exec_depend>",
+                         package_xml)
+        # All vendored xacro files must parse as XML.
+        for rel in ("urdf/acorn_gazebo.urdf.xacro", "urdf/acorn.urdf.xacro",
+                    "urdf/common.xacro", "urdf/imu.gazebo.urdf.xacro",
+                    "urdf/_d435.urdf.xacro", "urdf/_materials.urdf.xacro",
+                    "urdf/_usb_plug.urdf.xacro"):
+            ET.parse(REPO / rel)
+
 
 if __name__ == "__main__":
     unittest.main()

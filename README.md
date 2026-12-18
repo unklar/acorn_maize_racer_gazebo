@@ -6,8 +6,9 @@ models, assets, Gazebo world plugins, bridge and driver scripts. The
 multiple-row maize-field task simulation lives in the sibling package
 [`fre-acorn-task-maize-gazebo`](../fre-acorn-task-maize-gazebo).
 
-The package wraps [`acorn_description`](../fre-acorn-description) without
-modifying it and adds:
+The robot URDF/meshes, the RealSense D435 model and the Ouster mesh are
+bundled in this package, so it does not depend on an external
+robot-description package. It adds:
 
 - a procedurally generated, seed-reproducible race-track world with rolling
   grass hills, a curving course through lidar-visible maize borders with
@@ -24,12 +25,9 @@ modifying it and adds:
 
 ## Dependencies
 
-ROS 2 Lyrical with Gazebo Sim 10, or ROS 2 Jazzy with Gazebo Sim 8, plus:
-
-```bash
-sudo apt install ros-lyrical-realsense2-description   # Lyrical
-sudo apt install ros-jazzy-realsense2-description     # Jazzy
-```
+ROS 2 Lyrical with Gazebo Sim 10, or ROS 2 Jazzy with Gazebo Sim 8. The
+ACORN robot description and RealSense D435 model are vendored in this package;
+no external robot-description package is needed.
 
 The Ouster lidar backend is selected with the `lidar_backend` launch argument.
 The launch defaults to rmagine **Embree** (CPU); `lidar_backend:=optix`
@@ -41,7 +39,6 @@ regardless of the lidar backend.
 
 The following packages must also be present in the workspace:
 
-- `acorn_description` (`fre-acorn-description`)
 - `acorn_differential_drive` (`fre-acorn-differential-drive`)
 - `roboteq_msgs` and `roboteq_driver` (`fre-roboteq`)
 - `serial` (ROS 2 port, for example `https://github.com/jinmenglei/serial`)
@@ -62,7 +59,7 @@ git clone https://github.com/unklar/rmagine_gazebo_plugins.git
 cd ~/acorn_ws
 colcon build --symlink-install \
   --packages-select serial roboteq_msgs roboteq_driver \
-    acorn_description acorn_differential_drive \
+    acorn_differential_drive \
     rmagine rmagine_gazebo_plugins acorn_maize_racer_gazebo \
   --cmake-args \
     -DCMAKE_PROJECT_INCLUDE=$(pwd)/src/acorn_maize_racer_gazebo/cmake/ament_target_dependencies_compat.cmake
@@ -315,9 +312,9 @@ native `<noise>` support:
 </noise>
 ```
 
-`acorn_description` defines `os_sensor` as an empty frame, so this package
-adds the Ouster OS1-64 body mesh and baseplate as visual children of
-`os_sensor`. The upstream description is not modified.
+The vendored robot description defines `os_sensor` as an empty frame, so this
+package adds the Ouster OS1-64 body mesh and baseplate as visual children of
+`os_sensor`.
 
 The Ouster internal IMU is an additional Gazebo IMU sensor on `os_imu`. The
 Phidgets IMU remains available on `/imu/data`.
@@ -374,7 +371,7 @@ python3 scripts/make_cubemap_dds.py \
 
 ## Frame names
 
-The RealSense model uses the `realsense2_description` frame names:
+The vendored RealSense model uses the standard `realsense2_description` frame names:
 
 - `realsense_left_color_optical_frame`
 - `realsense_left_depth_optical_frame`

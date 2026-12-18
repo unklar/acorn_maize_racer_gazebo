@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the robot descriptions spawned into Gazebo and shown in RViz.
 
-The acorn_description URDF contains a DiffDrive system plugin.  For the
+The vendored acorn robot URDF contains a DiffDrive system plugin.  For the
 simulation we drive the four wheel joints from the real acorn_differential_drive
 node through the Roboteq simulation bridge, so the DiffDrive plugin must not
 run.  The upstream description is left untouched; instead this script converts
@@ -9,8 +9,8 @@ the wrapper xacro to SDF and removes only the plugins/visuals that are replaced
 by acorn_maize_racer_gazebo.
 
 It also writes a cleaned URDF for robot_state_publisher, so RViz and Gazebo
-show the same model: the simple camera box/lens visuals from acorn_description
-are replaced by the RealSense D435 meshes in the wrapper.
+show the same model: the simple camera box/lens visuals from the vendored
+acorn description are replaced by the RealSense D435 meshes in the wrapper.
 """
 
 import argparse

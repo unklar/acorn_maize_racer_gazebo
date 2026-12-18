@@ -5,7 +5,6 @@ import sys
 import tempfile
 
 from ament_index_python.packages import (
-    PackageNotFoundError,
     get_package_prefix,
     get_package_share_directory,
 )
@@ -99,20 +98,10 @@ RACE_ARGUMENTS = (
 def generate_launch_description():
     pkg_share = get_package_share_directory("acorn_maize_racer_gazebo")
     pkg_prefix = get_package_prefix("acorn_maize_racer_gazebo")
-    acorn_description_share = get_package_share_directory("acorn_description")
-    try:
-        realsense_description_share = get_package_share_directory(
-            "realsense2_description")
-    except PackageNotFoundError as exc:
-        raise RuntimeError(
-            "realsense2_description is not installed. Run: "
-            "sudo apt install ros-lyrical-realsense2-description") from exc
 
     resource_paths = [
         os.path.dirname(pkg_share),
         os.path.join(pkg_share, "models"),
-        os.path.dirname(acorn_description_share),
-        os.path.dirname(realsense_description_share),
     ]
     existing_resource_path = os.environ.get("GZ_SIM_RESOURCE_PATH", "")
     if existing_resource_path:
