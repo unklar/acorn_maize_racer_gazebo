@@ -1,0 +1,327 @@
+<?xml version="1.0"?>
+<robot name="acorn" xmlns:xacro="http://www.ros.org/wiki/xacro" xmlns:gz="http://gazebosim.org/schema">
+
+  <!--
+    Gazebo-specific wrapper around the acorn robot description.
+
+    The upstream acorn_description package is intentionally not modified. This
+    file adds the simulation-only pieces:
+      * RealSense D435 body meshes
+      * one RGBD sensor (69 deg color + aligned depth) per side
+      * one depth camera (87 deg raw depth) per side
+      * the Ouster internal IMU
+      * the os_lidar frame alias used by the real Ouster driver
+      * per-wheel velocity controllers used by the Roboteq simulation bridge
+  -->
+
+  <xacro:include filename="$(find acorn_description)/urdf/acorn.urdf.xacro"/>
+  <xacro:include filename="$(find realsense2_description)/urdf/_d435.urdf.xacro"/>
+
+  <!-- Real Ouster driver uses os_lidar and os_imu in addition to os_sensor. -->
+  <link name="os_lidar"/>
+  <joint name="os_sensor_to_os_lidar" type="fixed">
+    <parent link="os_sensor"/>
+    <child link="os_lidar"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <link name="os_imu"/>
+  <joint name="os_sensor_to_os_imu" type="fixed">
+    <parent link="os_sensor"/>
+    <child link="os_imu"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!--
+    The upstream description only provides an empty os_sensor frame. Add the
+    Ouster OS1-64 body mesh from the OEM ouster_description package and its
+    mounting plate so the scanner is visible with its metal and black
+    materials in Gazebo and RViz (instead of a flat-coloured primitive).
+    The mesh is 80 mm in diameter and 73 mm tall; its origin sits at the
+    optical centre, matching the real sensor's lidar origin.
+  -->
+  <link name="os_sensor_body">
+    <visual name="body">
+      <origin xyz="0 0 -0.0026" rpy="0 0 ${M_PI/2}"/>
+      <geometry>
+        <mesh filename="package://acorn_maize_racer_gazebo/meshes/os1_64.dae"/>
+      </geometry>
+    </visual>
+  </link>
+  <joint name="os_sensor_to_body" type="fixed">
+    <parent link="os_sensor"/>
+    <child link="os_sensor_body"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!--
+    Mounting plate on its own link: RViz applies a single material per link,
+    so a primitive sharing the mesh link would be drawn with RViz's default
+    material instead of the URDF silver.
+  -->
+  <link name="os_sensor_plate">
+    <visual name="baseplate">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.112 0.112 0.016"/>
+      </geometry>
+      <material name="silver"/>
+    </visual>
+  </link>
+  <joint name="os_sensor_body_to_plate" type="fixed">
+    <parent link="os_sensor_body"/>
+    <child link="os_sensor_plate"/>
+    <origin xyz="0 0 -0.0451" rpy="0 0 0"/>
+  </joint>
+
+  <!--
+    Rmagine lidar.
+
+    The upstream acorn_description contains a gz gpu_lidar on os_sensor. The
+    launch's SDF post-processor removes that sensor (and its embedded Sensors
+    system plugin) so this custom sensor is the only Ouster source. The
+    backend-neutral gz:type lets the world's map + sensor system plugins pick
+    Embree, OptiX, or Vulkan without changing the robot description.
+
+    Two sensors are used:
+      * 3D spherical sensor: 128 rings, publishes PointCloudPacked
+      * 2D spherical sensor: one ring, publishes LaserScan
+  -->
+  <gazebo reference="os_sensor">
+    <sensor name="os_sensor_rmagine" type="custom" gz:type="rmagine">
+      <always_on>true</always_on>
+      <update_rate>10</update_rate>
+      <map_key>default</map_key>
+      <frame>os_lidar</frame>
+      <model_type>spherical</model_type>
+      <topic_scan>/model/acorn/ouster/rmagine_scan</topic_scan>
+      <topic_points>/model/acorn/ouster/points</topic_points>
+      <noise>
+        <type>gaussian</type>
+        <mean>0.0</mean>
+        <stddev>0.01</stddev>
+      </noise>
+      <lidar>
+        <scan>
+          <horizontal>
+            <min_angle>${-M_PI}</min_angle>
+            <increment>${2.0 * M_PI / 512.0}</increment>
+            <samples>512</samples>
+          </horizontal>
+          <vertical>
+            <min_angle>${-22.5 * M_PI / 180.0}</min_angle>
+            <increment>${45.0 * M_PI / 180.0 / 127.0}</increment>
+            <samples>128</samples>
+          </vertical>
+        </scan>
+        <range>
+          <min>0.3</min>
+          <max>120.0</max>
+        </range>
+      </lidar>
+    </sensor>
+
+    <sensor name="os_sensor_rmagine_scan" type="custom" gz:type="rmagine">
+      <always_on>true</always_on>
+      <update_rate>10</update_rate>
+      <map_key>default</map_key>
+      <frame>os_lidar</frame>
+      <model_type>spherical</model_type>
+      <topic_scan>/model/acorn/ouster</topic_scan>
+      <topic_points>/model/acorn/ouster/scan_points</topic_points>
+      <noise>
+        <type>gaussian</type>
+        <mean>0.0</mean>
+        <stddev>0.01</stddev>
+      </noise>
+      <lidar>
+        <scan>
+          <horizontal>
+            <min_angle>${-M_PI}</min_angle>
+            <increment>${2.0 * M_PI / 512.0}</increment>
+            <samples>512</samples>
+          </horizontal>
+        </scan>
+        <range>
+          <min>0.3</min>
+          <max>120.0</max>
+        </range>
+      </lidar>
+    </sensor>
+  </gazebo>
+
+  <!--
+    RealSense D435 models. The macro names must not collide with the existing
+    camera_left_link / camera_right_link links in acorn_description.
+    The origin places the D435 body centre at the old camera-link origin.
+  -->
+  <xacro:sensor_d435
+    parent="camera_left_link"
+    name="realsense_left"
+    use_nominal_extrinsics="true"
+    use_mesh="true">
+    <origin xyz="-0.0106 -0.0175 -0.0125" rpy="0 0 0"/>
+  </xacro:sensor_d435>
+
+  <xacro:sensor_d435
+    parent="camera_right_link"
+    name="realsense_right"
+    use_nominal_extrinsics="true"
+    use_mesh="true">
+    <origin xyz="-0.0106 0.0175 -0.0125" rpy="0 0 0"/>
+  </xacro:sensor_d435>
+
+  <!--
+    The stock d435.dae carries a single flat grey material, so the camera is a
+    featureless white pod in RViz and Gazebo. Give it the real black front
+    bezel with a separate link: RViz uses one material per link, so placing
+    this on the realsense_*_link would drop the mesh's material entirely.
+    The front face sits at x = +0.0043 in the realsense_*_link frame (mesh
+    origin at the front plate, visual offset 4.3 mm); the body is 90 mm wide
+    and 25 mm tall, centred on y = -0.0175.
+  -->
+  <xacro:macro name="acorn_realsense_face" params="side">
+    <link name="realsense_${side}_face">
+      <visual name="bezel">
+        <origin xyz="0.0048 -0.0175 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="0.001 0.09 0.025"/>
+        </geometry>
+        <material name="realsense_front">
+          <color rgba="0.04 0.04 0.045 1.0"/>
+        </material>
+      </visual>
+    </link>
+    <joint name="realsense_${side}_face_joint" type="fixed">
+      <parent link="realsense_${side}_link"/>
+      <child link="realsense_${side}_face"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:acorn_realsense_face side="left"/>
+  <xacro:acorn_realsense_face side="right"/>
+
+  <!--
+    RGBD sensor: 69 deg HFOV, 848x480, matching the D435 colour stream and
+    producing depth that is already aligned to colour.
+  -->
+  <xacro:macro name="acorn_rgbd_camera" params="side">
+    <gazebo reference="realsense_${side}_color_frame">
+      <sensor type="rgbd_camera" name="camera_${side}_rgbd">
+        <always_on>true</always_on>
+        <update_rate>30</update_rate>
+        <visualize>false</visualize>
+        <topic>/acorn/camera_${side}/rgbd</topic>
+        <gz_frame_id>realsense_${side}_color_optical_frame</gz_frame_id>
+        <camera>
+          <horizontal_fov>${69 * M_PI / 180.0}</horizontal_fov>
+          <camera_info_topic>/acorn/camera_${side}/rgbd/camera_info</camera_info_topic>
+          <image>
+            <width>848</width>
+            <height>480</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.02</near>
+            <far>300.0</far>
+          </clip>
+          <depth_camera>
+            <output>depths</output>
+            <clip>
+              <near>0.1</near>
+              <far>10.0</far>
+            </clip>
+          </depth_camera>
+        </camera>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+
+  <!--
+    Depth camera: 87 deg HFOV, 424x240, matching the D435 raw depth stream.
+  -->
+  <xacro:macro name="acorn_depth_camera" params="side">
+    <gazebo reference="realsense_${side}_depth_frame">
+      <sensor type="depth_camera" name="camera_${side}_depth">
+        <always_on>true</always_on>
+        <update_rate>30</update_rate>
+        <visualize>false</visualize>
+        <topic>/acorn/camera_${side}/depth/image_raw</topic>
+        <gz_frame_id>realsense_${side}_depth_optical_frame</gz_frame_id>
+        <camera>
+          <horizontal_fov>${87 * M_PI / 180.0}</horizontal_fov>
+          <image>
+            <width>424</width>
+            <height>240</height>
+            <format>R_FLOAT32</format>
+          </image>
+          <clip>
+            <near>0.1</near>
+            <far>10.0</far>
+          </clip>
+        </camera>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:acorn_rgbd_camera side="left"/>
+  <xacro:acorn_rgbd_camera side="right"/>
+  <xacro:acorn_depth_camera side="left"/>
+  <xacro:acorn_depth_camera side="right"/>
+
+  <!--
+    Ouster internal IMU. The real ouster_ros driver publishes /ouster/imu from
+    the os_imu frame; this mirrors that interface.
+  -->
+  <gazebo reference="os_imu">
+    <sensor name="ouster_imu" type="imu">
+      <always_on>true</always_on>
+      <update_rate>100</update_rate>
+      <visualize>false</visualize>
+      <topic>/model/acorn/ouster/imu</topic>
+      <gz_frame_id>os_imu</gz_frame_id>
+      <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+      <imu>
+        <angular_velocity>
+          <x><noise type="gaussian"><mean>0.0</mean><stddev>0.0002</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0.0</mean><stddev>0.0002</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0.0</mean><stddev>0.0002</stddev></noise></z>
+        </angular_velocity>
+        <linear_acceleration>
+          <x><noise type="gaussian"><mean>0.0</mean><stddev>0.002</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0.0</mean><stddev>0.002</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0.0</mean><stddev>0.002</stddev></noise></z>
+        </linear_acceleration>
+      </imu>
+    </sensor>
+  </gazebo>
+
+  <!--
+    Per-wheel velocity controllers. Their ROS command topics are bridged to
+    gz.msgs.Double by config/acorn_bridge.yaml and fed by the Roboteq
+    simulation bridge.
+  -->
+  <xacro:macro name="wheel_velocity_controller" params="joint topic">
+    <gazebo>
+      <plugin filename="gz-sim-joint-controller-system" name="gz::sim::systems::JointController">
+        <joint_name>${joint}</joint_name>
+        <topic>${topic}</topic>
+      </plugin>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:wheel_velocity_controller
+    joint="left_front_wheel_joint"
+    topic="/acorn/wheels/left_front/cmd_vel"/>
+  <xacro:wheel_velocity_controller
+    joint="left_rear_wheel_joint"
+    topic="/acorn/wheels/left_rear/cmd_vel"/>
+  <xacro:wheel_velocity_controller
+    joint="right_front_wheel_joint"
+    topic="/acorn/wheels/right_front/cmd_vel"/>
+  <xacro:wheel_velocity_controller
+    joint="right_rear_wheel_joint"
+    topic="/acorn/wheels/right_rear/cmd_vel"/>
+
+</robot>

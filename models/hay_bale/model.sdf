@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<sdf version="1.11">
+  <model name="hay_bale">
+    <static>true</static>
+    <link name="link">
+      <collision name="bale_collision">
+        <pose>0 0 0.25 0 0 0</pose>
+        <geometry><box><size>1.20 0.55 0.50</size></box></geometry>
+      </collision>
+      <visual name="bale_visual">
+        <geometry><mesh><uri>model://hay_bale/meshes/bale.obj</uri></mesh></geometry>
+        <material>
+          <diffuse>0.66 0.52 0.27 1</diffuse>
+          <pbr><metal>
+            <albedo_map>model://hay_bale/meshes/textures/straw.png</albedo_map>
+            <roughness>0.92</roughness>
+            <metalness>0.0</metalness>
+          </metal></pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

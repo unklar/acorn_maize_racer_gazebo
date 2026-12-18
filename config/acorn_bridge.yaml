@@ -1,0 +1,171 @@
+# ROS <-> Gazebo Transport bridge for the acorn simulation.
+#
+# The real differential-drive node owns /odom and odom -> base_footprint TF,
+# and it subscribes to ROS /cmd_vel directly.  Therefore there is deliberately
+# no /odom, /tf, or cmd_vel entry here.
+
+# Simulation clock
+- topic_name: "/clock"
+  ros_type_name: "rosgraph_msgs/msg/Clock"
+  gz_type_name: "gz.msgs.Clock"
+  direction: GZ_TO_ROS
+
+# Wheel joint states (consumed by robot_state_publisher and the Roboteq bridge)
+- topic_name: "/joint_states"
+  ros_type_name: "sensor_msgs/msg/JointState"
+  gz_type_name: "gz.msgs.Model"
+  direction: GZ_TO_ROS
+
+# Phidgets IMU used by the real stack
+- ros_topic_name: "/imu/data"
+  gz_topic_name: "/model/acorn/imu/data"
+  ros_type_name: "sensor_msgs/msg/Imu"
+  gz_type_name: "gz.msgs.IMU"
+  direction: GZ_TO_ROS
+
+# Ouster internal IMU
+- ros_topic_name: "/ouster/imu"
+  gz_topic_name: "/model/acorn/ouster/imu"
+  ros_type_name: "sensor_msgs/msg/Imu"
+  gz_type_name: "gz.msgs.IMU"
+  direction: GZ_TO_ROS
+
+# Ouster 3D lidar: scan and point cloud are separate Gazebo topics
+- ros_topic_name: "/ouster/scan"
+  gz_topic_name: "/model/acorn/ouster"
+  ros_type_name: "sensor_msgs/msg/LaserScan"
+  gz_type_name: "gz.msgs.LaserScan"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/ouster/points"
+  gz_topic_name: "/model/acorn/ouster/points"
+  ros_type_name: "sensor_msgs/msg/PointCloud2"
+  gz_type_name: "gz.msgs.PointCloudPacked"
+  direction: GZ_TO_ROS
+  lazy: true
+
+# Wheel velocity commands from roboteq_sim_bridge to the Gazebo JointControllers
+- topic_name: "/acorn/wheels/left_front/cmd_vel"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: ROS_TO_GZ
+
+- topic_name: "/acorn/wheels/left_rear/cmd_vel"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: ROS_TO_GZ
+
+- topic_name: "/acorn/wheels/right_front/cmd_vel"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: ROS_TO_GZ
+
+- topic_name: "/acorn/wheels/right_rear/cmd_vel"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: ROS_TO_GZ
+
+# ---------------------------------------------------------------------------
+# Left RealSense D435: RGBD (69 deg colour + aligned depth) and depth (87 deg)
+# ---------------------------------------------------------------------------
+- ros_topic_name: "/camera/left/color/image_raw"
+  gz_topic_name: "/acorn/camera_left/rgbd/image"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "gz.msgs.Image"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/camera/left/color/camera_info"
+  gz_topic_name: "/acorn/camera_left/rgbd/camera_info"
+  ros_type_name: "sensor_msgs/msg/CameraInfo"
+  gz_type_name: "gz.msgs.CameraInfo"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/camera/left/aligned_depth_to_color/image_raw_32f"
+  gz_topic_name: "/acorn/camera_left/rgbd/depth_image"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "gz.msgs.Image"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/camera/left/aligned_depth_to_color/camera_info"
+  gz_topic_name: "/acorn/camera_left/rgbd/camera_info"
+  ros_type_name: "sensor_msgs/msg/CameraInfo"
+  gz_type_name: "gz.msgs.CameraInfo"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/camera/left/depth/image_raw_32f"
+  gz_topic_name: "/acorn/camera_left/depth/image_raw"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "gz.msgs.Image"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/camera/left/depth/camera_info"
+  gz_topic_name: "/acorn/camera_left/depth/camera_info"
+  ros_type_name: "sensor_msgs/msg/CameraInfo"
+  gz_type_name: "gz.msgs.CameraInfo"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/camera/left/points"
+  gz_topic_name: "/acorn/camera_left/depth/image_raw/points"
+  ros_type_name: "sensor_msgs/msg/PointCloud2"
+  gz_type_name: "gz.msgs.PointCloudPacked"
+  direction: GZ_TO_ROS
+  lazy: true
+
+# ---------------------------------------------------------------------------
+# Right RealSense D435
+# ---------------------------------------------------------------------------
+- ros_topic_name: "/camera/right/color/image_raw"
+  gz_topic_name: "/acorn/camera_right/rgbd/image"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "gz.msgs.Image"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/camera/right/color/camera_info"
+  gz_topic_name: "/acorn/camera_right/rgbd/camera_info"
+  ros_type_name: "sensor_msgs/msg/CameraInfo"
+  gz_type_name: "gz.msgs.CameraInfo"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/camera/right/aligned_depth_to_color/image_raw_32f"
+  gz_topic_name: "/acorn/camera_right/rgbd/depth_image"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "gz.msgs.Image"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/camera/right/aligned_depth_to_color/camera_info"
+  gz_topic_name: "/acorn/camera_right/rgbd/camera_info"
+  ros_type_name: "sensor_msgs/msg/CameraInfo"
+  gz_type_name: "gz.msgs.CameraInfo"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/camera/right/depth/image_raw_32f"
+  gz_topic_name: "/acorn/camera_right/depth/image_raw"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "gz.msgs.Image"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/camera/right/depth/camera_info"
+  gz_topic_name: "/acorn/camera_right/depth/camera_info"
+  ros_type_name: "sensor_msgs/msg/CameraInfo"
+  gz_type_name: "gz.msgs.CameraInfo"
+  direction: GZ_TO_ROS
+  lazy: true
+
+- ros_topic_name: "/camera/right/points"
+  gz_topic_name: "/acorn/camera_right/depth/image_raw/points"
+  ros_type_name: "sensor_msgs/msg/PointCloud2"
+  gz_type_name: "gz.msgs.PointCloudPacked"
+  direction: GZ_TO_ROS
+  lazy: true

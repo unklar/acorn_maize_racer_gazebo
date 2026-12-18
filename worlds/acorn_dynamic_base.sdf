@@ -1,0 +1,34 @@
+<?xml version="1.0" ?>
+<!-- Base world used by generate_race_track.py. The generator replaces the
+     rmagine map/sensor plugins with the pair selected by the lidar backend,
+     then adds the terrain, sky, lighting, wind, maize rows and barriers. -->
+<sdf version="1.10">
+  <world name="acorn">
+    <physics name="2ms" type="ignored">
+      <max_step_size>0.002</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <plugin name="rmagine_embree_map_system" filename="librmagine_embree_map_system.so">
+      <ignore_link>acorn::base_footprint</ignore_link>
+      <ignore_link>acorn::left_front_wheel_link</ignore_link>
+      <ignore_link>acorn::left_rear_wheel_link</ignore_link>
+      <ignore_link>acorn::right_front_wheel_link</ignore_link>
+      <ignore_link>acorn::right_rear_wheel_link</ignore_link>
+      <update>
+        <rate_limit>100</rate_limit>
+        <delta_trans>0.001</delta_trans>
+        <delta_rot>0.001</delta_rot>
+      </update>
+    </plugin>
+    <plugin name="rmagine_embree_sensor_system" filename="librmagine_embree_sensor_system.so"/>
+  </world>
+</sdf>

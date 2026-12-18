@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="acorn_tree_02">
+    <static>true</static>
+    <link name="link">
+      <visual name="bark">
+        <pose>0 0 0 1.5708 0 0</pose>
+        <cast_shadows>true</cast_shadows>
+        <geometry><mesh><uri>model://acorn_tree_02/meshes/bark.glb</uri></mesh></geometry>
+      </visual>
+      <visual name="leaves">
+        <pose>0 0 0 1.5708 0 0</pose>
+        <cast_shadows>true</cast_shadows>
+        <geometry><mesh><uri>model://acorn_tree_02/meshes/leaves.glb</uri></mesh></geometry>
+      </visual>
+    </link>
+  </model>
+</sdf>
