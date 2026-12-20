@@ -432,21 +432,6 @@ The vendored RealSense model uses the standard `realsense2_description` frame na
 
 `os_lidar` and `os_imu` are provided in addition to `os_sensor`.
 
-## Cyclone DDS configuration
-
-The workspace uses Cyclone DDS by default (`rmw_cyclonedds_cpp`). Cyclone only
-needs `CYCLONEDDS_URI` when you have a custom configuration file. If
-`~/cyclonedds.xml` does not exist, leave `CYCLONEDDS_URI` unset so Cyclone uses
-its built-in defaults. The workspace `.rosrc` guards the export:
-
-```bash
-if [ -f "$HOME/cyclonedds.xml" ]; then
-  export CYCLONEDDS_URI="$HOME/cyclonedds.xml"
-else
-  unset CYCLONEDDS_URI
-fi
-```
-
 ## Performance profile
 
 The race-track launch defaults are tuned for realtime simulation on the
