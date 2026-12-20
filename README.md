@@ -198,6 +198,8 @@ all ROS nodes, and Gazebo. Useful launch arguments:
 | `start_delay` | `5.0` | Delay before starting the racer (s) |
 | `time_limit` | `180.0` | Race time limit after the first `/cmd_vel` (s) |
 | `report_file` | `/tmp/acorn_race_evaluation.json` | JSON report output path |
+| `sensor_config` | auto | Optional sensor YAML override; otherwise auto-detects `config/sensors.yaml` in the racer package |
+| `sensor_config` (track launch) | `""` | Sensor YAML path passed to the robot generator |
 
 When using `acorn_race_track.launch.py` directly, pass
 `eval_time_limit:=...` and `eval_report:=...` instead.
@@ -207,8 +209,18 @@ The report contains:
 - `elapsed_time`, `time_limit`, `finished`, `end_reason`
 - `progress_m`, `track_length`
 - `maize_touched`, `maize_damaged`, `undamaged_maize_touches`
-- `other_objects_touched`, `penalty`, `score`
+- `other_objects_touched`, `penalty`, `score`, `sensor_config`
 - plant/object name lists
+
+### Team sensor configuration
+
+A team package can include `config/sensors.yaml`; the evaluation launch
+auto-detects it from the racer package share directory and validates it during
+robot SDF generation. Teams can choose lidar vertical lines (`8`, `16`, `32`,
+`64`, `128`), move/rotate the lidar within the allowed bounds, and enable up to
+two RealSense D435 cameras with custom poses. Invalid configs fail launch with
+a clear error. See the workspace root `README.md` for the complete schema,
+bounds, and fixed sensor properties.
 
 Scoring uses absolute progress in meters, floored at zero:
 
@@ -514,6 +526,8 @@ Tests:
   commanded turn through `/odom` instead of the direct Gazebo pose topic)
 - `test/test_race_eval.py`: evaluator metadata files, generated world plugin,
   and evaluation launch-file checks
+- `test/test_sensor_config.py`: team sensor YAML validation, lidar line/pose
+  updates, and camera enable/disable behavior
 
 ## Maintainer
 

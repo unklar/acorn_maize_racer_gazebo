@@ -213,6 +213,8 @@ def generate_launch_description():
         arg("camera_rate", "10.0", "RealSense camera update rate (Hz)"),
         arg("camera_scale", "0.5",
             "RealSense image resolution scale (1.0 = native)"),
+        arg("sensor_config", "",
+            "Optional team sensor config YAML (lidar/cameras)"),
         arg("wheel_radius", "0.13", "Wheel radius (m)"),
         arg("axis_length", "0.35", "Wheel axle length (m)"),
         arg("gear_ratio", "43.0",
@@ -351,12 +353,16 @@ def generate_launch_description():
             f"hay_bales={summary.get('hay_bales', 0)}, "
             f"scenery={summary.get('scenery', {})}"))
 
-        subprocess.run(
-            [sys.executable, robot_generator, xacro_file, sdf_file, urdf_file,
-             "--lidar-backend", lidar_backend,
-             "--camera-rate", cfg.get("camera_rate", "10.0"),
-             "--camera-scale", cfg.get("camera_scale", "0.5")],
-            check=True)
+        sensor_config = cfg.get("sensor_config", "").strip()
+        robot_cmd = [
+            sys.executable, robot_generator, xacro_file, sdf_file, urdf_file,
+            "--lidar-backend", lidar_backend,
+            "--camera-rate", cfg.get("camera_rate", "10.0"),
+            "--camera-scale", cfg.get("camera_scale", "0.5"),
+        ]
+        if sensor_config:
+            robot_cmd.extend(["--sensor-config", sensor_config])
+        subprocess.run(robot_cmd, check=True)
         with open(urdf_file, encoding="utf-8") as description_file:
             robot_description = ParameterValue(
                 description_file.read(), value_type=str)
@@ -379,6 +385,7 @@ def generate_launch_description():
             "ACORN_RACE_TIME_LIMIT": cfg.get("eval_time_limit", "180.0"),
             "ACORN_RACE_REPORT_FILE": cfg.get(
                 "eval_report", "/tmp/acorn_race_evaluation.json"),
+            "ACORN_SENSOR_CONFIG": sensor_config,
         }
         gz_server = ExecuteProcess(
             cmd=gazebo_sim + ["-s", "-r", "-v", "4", world],

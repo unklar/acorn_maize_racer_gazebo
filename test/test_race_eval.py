@@ -94,6 +94,8 @@ class RaceEvalAssetsTest(unittest.TestCase):
         self.assertIn('"start_delay", "5.0"', text)
         self.assertIn('"time_limit", "180.0"', text)
         self.assertIn('"report_file"', text)
+        self.assertIn('"sensor_config"', text)
+        self.assertIn('"config", "sensors.yaml"', text)
         self.assertIn("eval_shutdown_watcher.py", text)
         self.assertIn("OnProcessExit", text)
         self.assertIn("Shutdown", text)

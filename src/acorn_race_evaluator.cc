@@ -116,6 +116,7 @@ class RaceEvaluator
     const std::string envReport = EnvString("ACORN_RACE_REPORT_FILE");
     if (!envReport.empty())
       this->reportFile = envReport;
+    this->sensorConfigFile = EnvString("ACORN_SENSOR_CONFIG");
 
     this->timeLimit = std::max(0.1, this->timeLimit);
     this->damageAngle = std::max(0.1, this->damageAngle);
@@ -136,7 +137,10 @@ class RaceEvaluator
           << " s, report=" << this->reportFile
           << ", centerline=" << this->centerline.size()
           << " pts, plants=" << this->plants.size()
-          << ", objects=" << this->objects.size() << ")" << std::endl;
+          << ", objects=" << this->objects.size()
+          << ", sensor_config=" << (this->sensorConfigFile.empty()
+              ? std::string("default") : this->sensorConfigFile) << ")"
+          << std::endl;
   }
 
   public: ~RaceEvaluator() override
@@ -589,6 +593,8 @@ class RaceEvaluator
           << this->touchedObjects.size() << ",\n";
       out << "  \"penalty\": " << penalty << ",\n";
       out << "  \"score\": " << score << ",\n";
+      out << "  \"sensor_config\": \""
+          << JsonEscape(this->sensorConfigFile) << "\",\n";
       out << "  \"touched_maize_plants\": ";
       WriteJsonArray(out, this->touchedPlants);
       out << ",\n  \"damaged_maize_plants\": ";
@@ -633,6 +639,7 @@ class RaceEvaluator
   private: std::string robotModelName{"acorn"};
   private: std::string robotLinkName{"base_footprint"};
   private: std::string reportFile{"/tmp/acorn_race_evaluation.json"};
+  private: std::string sensorConfigFile;
   private: double trackLength{0.0};
   private: double timeLimit{180.0};
   private: double damageAngle{1.40};

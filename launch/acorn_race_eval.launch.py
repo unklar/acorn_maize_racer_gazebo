@@ -78,6 +78,8 @@ def generate_launch_description():
             "Race evaluator time limit after first /cmd_vel (s)"),
         arg("report_file", "/tmp/acorn_race_evaluation.json",
             "Race evaluator JSON report path"),
+        arg("sensor_config", "",
+            "Optional sensor YAML override (auto-detects team package config/sensors.yaml)"),
         arg("gui", "true", "Start the Gazebo GUI"),
         arg("rviz", "true", "Start RViz"),
         arg("race_cache_dir", "/tmp/acorn_race_track",
@@ -135,9 +137,16 @@ def generate_launch_description():
                 f"racer package '{racer_package}' does not provide "
                 f"launch/racer.launch.py ({racer_launch} missing)")
 
+        sensor_config = context.launch_configurations.get(
+            "sensor_config", "").strip()
+        if not sensor_config:
+            candidate = os.path.join(racer_share, "config", "sensors.yaml")
+            if os.path.isfile(candidate):
+                sensor_config = candidate
         launch_arguments = {
             "eval_time_limit": LaunchConfiguration("time_limit"),
             "eval_report": LaunchConfiguration("report_file"),
+            "sensor_config": sensor_config,
         }
         for name in RACE_ARGS:
             launch_arguments[name] = LaunchConfiguration(name)

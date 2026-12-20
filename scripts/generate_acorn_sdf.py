@@ -14,6 +14,7 @@ acorn description are replaced by the RealSense D435 meshes in the wrapper.
 """
 
 import argparse
+import math
 import os
 import re
 import shutil
@@ -21,6 +22,8 @@ import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+
+import yaml
 
 from lidar_backend import (
     DEFAULT_LIDAR_BACKEND,
@@ -35,6 +38,284 @@ SIMPLE_CAMERA_LINKS = (
     "camera_right_link",
     "camera_right_lens_link",
 )
+
+ALLOWED_LIDAR_LINES = (8, 16, 32, 64, 128)
+LIDAR_BOUNDS = {
+    "x": (-0.39, 0.39),
+    "y": (-0.30, 0.30),
+    "z": (0.05, 0.50),
+}
+CAMERA_BOUNDS = {
+    "x": (-0.39, 0.39),
+    "y": (-0.30, 0.30),
+    "z": (0.05, 0.50),
+}
+DEFAULT_LIDAR = {
+    "vertical_lines": 128,
+    "position": {"x": 0.03839, "y": 0.0, "z": 0.49122},
+    "rpy": {"roll": 0.0, "pitch": math.radians(20.0), "yaw": 0.0},
+}
+DEFAULT_CAMERAS = {
+    "left": {
+        "enabled": True,
+        "position": {"x": 0.0, "y": 0.20, "z": 0.386474},
+        "rpy": {"roll": 0.0, "pitch": 0.6, "yaw": math.pi / 2.0},
+    },
+    "right": {
+        "enabled": True,
+        "position": {"x": 0.0, "y": -0.20, "z": 0.381066},
+        "rpy": {"roll": 0.0, "pitch": 0.6, "yaw": -math.pi / 2.0},
+    },
+}
+
+
+def _sensor_number(value, name):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be a number")
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError(f"{name} must be finite")
+    return value
+
+
+def _parse_sensor_xyz(raw, name, default, bounds):
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{name} position must be a mapping with x, y, z")
+    unknown = set(raw) - {"x", "y", "z"}
+    if unknown:
+        raise ValueError(
+            f"{name} position: unknown key(s): {', '.join(sorted(unknown))}")
+    result = {}
+    for axis in ("x", "y", "z"):
+        value = _sensor_number(raw.get(axis, default[axis]), f"{name}.{axis}")
+        lo, hi = bounds[axis]
+        if not (lo <= value <= hi):
+            raise ValueError(
+                f"{name}: position {axis}={value:.3f} outside allowed "
+                f"range [{lo}, {hi}] m")
+        result[axis] = value
+    return result
+
+
+def _parse_sensor_rpy(raw, name, default):
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{name} rpy must be a mapping with roll, pitch, yaw")
+    unknown = set(raw) - {"roll", "pitch", "yaw"}
+    if unknown:
+        raise ValueError(
+            f"{name} rpy: unknown key(s): {', '.join(sorted(unknown))}")
+    return {
+        key: _sensor_number(raw.get(key, default[key]), f"{name}.{key}")
+        for key in ("roll", "pitch", "yaw")
+    }
+
+
+def load_sensor_config(path):
+    """Load and validate an optional team sensor configuration YAML."""
+    if not path:
+        return None
+    with open(path, encoding="utf-8") as stream:
+        raw = yaml.safe_load(stream)
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError("sensor config must be a YAML mapping")
+    unknown_top = set(raw) - {"lidar", "cameras"}
+    if unknown_top:
+        raise ValueError(
+            "sensor config: unknown key(s): "
+            + ", ".join(sorted(str(k) for k in unknown_top)))
+
+    raw_lidar = raw.get("lidar", {})
+    if raw_lidar is None:
+        raw_lidar = {}
+    if not isinstance(raw_lidar, dict):
+        raise ValueError("sensor config: lidar must be a mapping")
+    unknown_lidar = set(raw_lidar) - {"vertical_lines", "position", "rpy"}
+    if unknown_lidar:
+        raise ValueError(
+            "sensor config: unknown lidar key(s): "
+            + ", ".join(sorted(str(k) for k in unknown_lidar)))
+    lines = raw_lidar.get("vertical_lines", DEFAULT_LIDAR["vertical_lines"])
+    if isinstance(lines, bool) or not isinstance(lines, int) \
+            or lines not in ALLOWED_LIDAR_LINES:
+        raise ValueError(
+            "lidar.vertical_lines must be one of "
+            + ", ".join(str(n) for n in ALLOWED_LIDAR_LINES))
+    lidar = {
+        "vertical_lines": lines,
+        "position": _parse_sensor_xyz(
+            raw_lidar.get("position"), "lidar",
+            DEFAULT_LIDAR["position"], LIDAR_BOUNDS),
+        "rpy": _parse_sensor_rpy(
+            raw_lidar.get("rpy"), "lidar", DEFAULT_LIDAR["rpy"]),
+    }
+
+    raw_cameras = raw.get("cameras", {})
+    if raw_cameras is None:
+        raw_cameras = {}
+    if not isinstance(raw_cameras, dict):
+        raise ValueError(
+            "sensor config: cameras must be a mapping with left/right")
+    unknown_cameras = set(raw_cameras) - {"left", "right"}
+    if unknown_cameras:
+        raise ValueError(
+            "sensor config: unknown camera(s): "
+            + ", ".join(sorted(str(k) for k in unknown_cameras)))
+    cameras = {}
+    for side in ("left", "right"):
+        side_raw = raw_cameras.get(side, {})
+        if side_raw is None:
+            side_raw = {}
+        if not isinstance(side_raw, dict):
+            raise ValueError(f"camera {side} must be a mapping")
+        unknown_side = set(side_raw) - {"enabled", "position", "rpy"}
+        if unknown_side:
+            raise ValueError(
+                f"camera {side}: unknown key(s): "
+                + ", ".join(sorted(str(k) for k in unknown_side)))
+        enabled = side_raw.get("enabled", DEFAULT_CAMERAS[side]["enabled"])
+        if not isinstance(enabled, bool):
+            raise ValueError(f"camera {side}: enabled must be true or false")
+        if not enabled:
+            cameras[side] = {"enabled": False}
+            continue
+        cameras[side] = {
+            "enabled": True,
+            "position": _parse_sensor_xyz(
+                side_raw.get("position"), f"camera {side}",
+                DEFAULT_CAMERAS[side]["position"], CAMERA_BOUNDS),
+            "rpy": _parse_sensor_rpy(
+                side_raw.get("rpy"), f"camera {side}",
+                DEFAULT_CAMERAS[side]["rpy"]),
+        }
+    return {"lidar": lidar, "cameras": cameras}
+
+
+def _format_xyz(values):
+    return f"{values['x']:.8f} {values['y']:.8f} {values['z']:.8f}"
+
+
+def _format_rpy(values):
+    return (f"{values['roll']:.8f} {values['pitch']:.8f} "
+            f"{values['yaw']:.8f}")
+
+
+def _joint_origin(urdf_root, joint_name):
+    for joint in urdf_root.findall("joint"):
+        if joint.get("name") == joint_name:
+            origin = joint.find("origin")
+            if origin is None:
+                origin = ET.SubElement(joint, "origin")
+            return origin
+    raise RuntimeError(f"sensor config: joint {joint_name} not found")
+
+
+def _origin_values(origin, attribute, count=3):
+    text = origin.get(attribute, " ".join(["0.0"] * count))
+    values = [float(v) for v in text.split()]
+    while len(values) < count:
+        values.append(0.0)
+    return values
+
+
+def _apply_lidar_lines_to_urdf(urdf_root, lines):
+    for sensor in urdf_root.iter("sensor"):
+        name = sensor.get("name", "")
+        if name not in ("os_sensor_rmagine", "os_sensor"):
+            continue
+        vertical = sensor.find("./lidar/scan/vertical")
+        if vertical is None:
+            continue
+        samples = vertical.find("samples")
+        if samples is None:
+            samples = ET.SubElement(vertical, "samples")
+        samples.text = str(lines)
+        increment = vertical.find("increment")
+        if increment is not None:
+            increment.text = str(
+                math.radians(45.0) / float(lines - 1))
+        if sensor.get("type") == "gpu_lidar":
+            min_angle = vertical.find("min_angle")
+            max_angle = vertical.find("max_angle")
+            if min_angle is not None:
+                min_angle.text = str(-math.radians(22.5))
+            if max_angle is not None:
+                max_angle.text = str(math.radians(22.5))
+
+
+def _remove_disabled_camera_urdf(urdf_root, side):
+    prefixes = (f"camera_{side}", f"realsense_{side}")
+    for child in list(urdf_root):
+        name = child.get("name") or child.get("reference") or ""
+        if child.tag in ("link", "joint") and name.startswith(prefixes):
+            urdf_root.remove(child)
+        elif child.tag == "gazebo" and name.startswith(prefixes):
+            urdf_root.remove(child)
+
+
+def apply_sensor_config_urdf(urdf_root, config):
+    if config is None:
+        return 0
+    base_origin = _joint_origin(urdf_root, "base_footprint_to_base_joint")
+    base_link_z = _origin_values(base_origin, "xyz")[2]
+
+    lidar = config["lidar"]
+    lidar_joint = _joint_origin(urdf_root, "base_link_ouster_joint")
+    lidar_pos = dict(lidar["position"])
+    lidar_pos["z"] -= base_link_z
+    lidar_joint.set("xyz", _format_xyz(lidar_pos))
+    lidar_joint.set("rpy", _format_rpy(lidar["rpy"]))
+    _apply_lidar_lines_to_urdf(urdf_root, lidar["vertical_lines"])
+
+    for side in ("left", "right"):
+        camera = config["cameras"][side]
+        if not camera["enabled"]:
+            _remove_disabled_camera_urdf(urdf_root, side)
+            continue
+        origin = _joint_origin(urdf_root, f"camera_{side}_base_to_base_joint")
+        origin.set("xyz", _format_xyz(camera["position"]))
+        origin.set("rpy", _format_rpy(camera["rpy"]))
+    return 1
+
+
+def apply_sensor_config_sdf(root, config):
+    if config is None:
+        return 0
+    lines = config["lidar"]["vertical_lines"]
+    updated = 0
+    for sensor in root.iter("sensor"):
+        name = sensor.get("name", "")
+        if name not in ("os_sensor_rmagine", "os_sensor"):
+            continue
+        vertical = sensor.find("./lidar/scan/vertical")
+        if vertical is None:
+            continue
+        samples = vertical.find("samples")
+        if samples is not None:
+            samples.text = str(lines)
+        increment = vertical.find("increment")
+        if increment is not None:
+            increment.text = str(math.radians(45.0) / float(lines - 1))
+        updated += 1
+    for side in ("left", "right"):
+        if config["cameras"][side]["enabled"]:
+            continue
+        prefixes = (f"camera_{side}_", f"realsense_{side}_")
+        for link in list(root.iter("link")):
+            if link.get("name", "").startswith(prefixes):
+                parent = None
+                for model in root.iter("model"):
+                    if link in list(model):
+                        parent = model
+                        break
+                if parent is not None:
+                    parent.remove(link)
+    return updated
 
 
 
@@ -241,18 +522,22 @@ def main():
                         help="Camera sensor update rate (Hz)")
     parser.add_argument("--camera-scale", type=float, default=0.5,
                         help="Camera image resolution scale")
+    parser.add_argument("--sensor-config", default="",
+                        help="Optional team sensor config YAML file")
     args = parser.parse_args()
     lidar_backend = normalize_backend(args.lidar_backend)
     if args.camera_rate <= 0.0:
         raise ValueError("camera-rate must be positive")
     if args.camera_scale <= 0.0:
         raise ValueError("camera-scale must be positive")
+    sensor_config = load_sensor_config(args.sensor_config)
 
     ET.register_namespace("gz", "http://gazebosim.org/schema")
 
     urdf = run_command(["xacro", args.xacro_file])
     urdf_root = ET.fromstring(urdf)
     removed_visuals = remove_simple_camera_visuals(urdf_root)
+    apply_sensor_config_urdf(urdf_root, sensor_config)
 
     ET.indent(urdf_root, space="  ")
     ET.ElementTree(urdf_root).write(
@@ -286,6 +571,7 @@ def main():
     ET.register_namespace("gz", "http://gazebosim.org/schema")
 
     root = ET.fromstring(sdf)
+    apply_sensor_config_sdf(root, sensor_config)
 
     cameras, resized = configure_cameras(
         root, args.camera_rate, args.camera_scale)
@@ -351,4 +637,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError) as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        raise SystemExit(1)
