@@ -1,40 +1,37 @@
 #!/usr/bin/env python3
 """Regression tests for simulated robot wheel/steering calibration."""
-import re
 from pathlib import Path
 import unittest
 
+import yaml
+
 REPO = Path(__file__).resolve().parents[1]
 LAUNCH_FILE = REPO / "launch" / "acorn_race_track.launch.py"
+SIM_CONFIG = REPO / "config" / "sim.yaml"
 
 
-def _launch_arg(text, name):
-    match = re.search(
-        r'arg\(\s*"' + re.escape(name) + r'"\s*,\s*"([^"]+)"', text)
-    if match is None:
-        raise AssertionError(f"launch argument {name!r} not found")
-    return match.group(1)
+def _sim_config():
+    return yaml.safe_load(SIM_CONFIG.read_text(encoding="utf-8"))
 
 
 class SteeringCalibrationTest(unittest.TestCase):
-    def test_launch_matches_robot_geometry_and_skid_turning(self):
-        text = LAUNCH_FILE.read_text(encoding="utf-8")
+    def test_config_matches_robot_geometry_and_skid_turning(self):
+        cfg = _sim_config()
         # Physical wheel radius/axle length from acorn.urdf.xacro.
         self.assertAlmostEqual(
-            float(_launch_arg(text, "wheel_radius")), 0.13, places=6)
+            float(cfg["wheel_radius"]), 0.13, places=6)
         self.assertAlmostEqual(
-            float(_launch_arg(text, "axis_length")), 0.35, places=6)
-        adaptation = float(_launch_arg(text, "turning_adaptation"))
+            float(cfg["axis_length"]), 0.35, places=6)
+        adaptation = float(cfg["turning_adaptation"])
         self.assertGreater(adaptation, 0.85)
         self.assertLess(adaptation, 1.00)
 
-    def test_launch_uses_expected_simulation_calibration(self):
-        text = LAUNCH_FILE.read_text(encoding="utf-8")
-        values = tuple(float(_launch_arg(text, name)) for name in (
+    def test_config_uses_expected_simulation_calibration(self):
+        cfg = _sim_config()
+        values = tuple(float(cfg[name]) for name in (
             "wheel_radius", "axis_length", "turning_adaptation"))
         self.assertEqual(values, (0.13, 0.35, 0.94))
-        self.assertAlmostEqual(
-            float(_launch_arg(text, "max_speed")), 3.0, places=6)
+        self.assertAlmostEqual(float(cfg["max_speed"]), 3.0, places=6)
 
     def test_package_owns_drive_node_without_removed_dependencies(self):
         launch_text = LAUNCH_FILE.read_text(encoding="utf-8")

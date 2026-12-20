@@ -15,6 +15,7 @@ import tempfile
 import time
 import unittest
 
+import yaml
 import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist
@@ -61,10 +62,20 @@ class LaunchSession:
         self.env = os.environ.copy()
         self.env["ROS_DOMAIN_ID"] = str(180 + os.getpid() % 50)
         self.env["GZ_PARTITION"] = f"acorn_steer_test_{os.getpid()}_{id(self)}"
+        cfg = yaml.safe_load(
+            (REPO / "config" / "sim.yaml").read_text(encoding="utf-8"))
+        cfg["gui"] = False
+        cfg["rviz"] = False
+        for item in self.extra_args:
+            key, value = item.split(":=", 1)
+            cfg[key] = yaml.safe_load(value)
+        config_path = self.log_path.with_suffix(".sim.yaml")
+        config_path.write_text(
+            yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
         cmd = [
             "ros2", "launch", PACKAGE, self.launch_file,
-            "gui:=false", "rviz:=false", "lidar_backend:=embree",
-        ] + self.extra_args
+            f"sim_config:={config_path}",
+        ]
         self.log_file = open(self.log_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen(
             cmd, stdout=self.log_file, stderr=subprocess.STDOUT,

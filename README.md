@@ -34,10 +34,10 @@ robot-description package is needed.
 
 The Ouster lidar backend is selected with the `lidar_backend` launch argument.
 The launch defaults to rmagine **Embree** (CPU, no dedicated GPU required).
-Optional GPU backends: `lidar_backend:=optix` requires an NVIDIA GPU with a
+Optional GPU backends: `lidar_backend: optix` requires an NVIDIA GPU with a
 driver and CUDA/OptiX runtime compatible with the workspace's rmagine build,
-`lidar_backend:=vulkan` uses rmagine's Vulkan backend, and
-`lidar_backend:=gpu` uses Gazebo's own `gpu_lidar`. The RealSense cameras and
+`lidar_backend: vulkan` uses rmagine's Vulkan backend, and
+`lidar_backend: gpu` uses Gazebo's own `gpu_lidar`. The RealSense cameras and
 the Gazebo GUI use Ogre2 and need working OpenGL/EGL; Mesa software rendering
 is sufficient when no dedicated GPU is available.
 
@@ -72,94 +72,48 @@ source install/setup.bash
 ros2 launch acorn_maize_racer_gazebo acorn_race_track.launch.py
 ```
 
-The default Ouster backend is `lidar_backend:=embree` (CPU). Optional GPU
-backends are `lidar_backend:=optix`, `lidar_backend:=vulkan`, and
-`lidar_backend:=gpu`; none are required for normal use. On ROS 2 Humble the
-launch automatically starts `ign gazebo` (Fortress) instead of `gz sim`.
+The default Ouster backend is `lidar_backend: embree` (CPU) in
+`config/sim.yaml`. Optional GPU backends are `optix`, `vulkan`, and `gpu`;
+none are required for normal use. On ROS 2 Humble the launch automatically
+starts `ign gazebo` (Fortress) instead of `gz sim`.
 
-Important launch arguments (see `--show-args` for the full list):
+All simulation parameters live in `config/sim.yaml` (installed as
+`share/acorn_maize_racer_gazebo/config/sim.yaml`). This includes track,
+terrain, border and scenery settings, robot drive limits, sensor rates,
+lidar map settings, evaluator settings, and GUI/RViz options.
+
+The race-track launch accepts only:
 
 | Argument | Default | Description |
 |---|---|---|
-| `seed` | `42` | Track, terrain, border and scenery random seed (`0` = random, seed is logged) |
-| `track_length` | `500.0` | Centerline length from start line to finish line (m) |
-| `track_width` | `1.0` | Track width (m) |
-| `track_curve_amplitude` | `90.0` | Lateral sweep of the random track centerline (m) |
-| `track_curve_harmonics` | `4` | Number of smooth random curve harmonics |
-| `track_resolution` | `1.0` | Centerline/mesh sampling resolution along the track (m) |
-| `track_lead_in` | `0.5` | Run-up distance before the start line (m) |
-| `track_run_off` | `10.0` | Run-off distance after the finish line (m) |
-| `spawn_back` | `0.5` | Robot spawn distance behind the start line (m) |
-| `terrain_amplitude` | `5.0` | Terrain hill amplitude (m; larger means steeper slopes) |
-| `terrain_wavelength` | `70.0` | Base hill wavelength (m) |
-| `terrain_roughness` | `3` | Terrain noise octaves |
-| `terrain_resolution` | `2.0` | Visual terrain mesh resolution (m) |
-| `ground_texture` | `grass` | Ground texture: `grass` or `dirt` |
-| `ground_texture_scale` | `4.0` | Ground texture repeat distance (m) |
-| `border_rows` | `2` | Maize border rows on each track side |
-| `border_spacing` | `1.0` | Plant spacing along the border (m) |
-| `border_offset` | `1.15` | Distance from track edge to first border row (m) |
-| `border_row_spacing` | `0.85` | Spacing between border rows (m) |
-| `border_height_min`, `border_height_max` | `1.3`, `2.0` | Border maize height range (m) |
-| `border_variants` | `8` | Number of border maize plant variants |
-| `border_leaf_count`, `border_leaf_segments` | `6`, `4` | Border maize leaf geometry |
-| `border_chunk_length` | `25.0` | Merged border mesh chunk length (m) |
-| `border_clear_zone` | `5.0` | Half-length of start/finish event clearings in the border (m) |
-| `border_physics_mode` | `all` | `all` reactive/collidable border plants or `visual` |
-| `border_interaction_radius` | `5.0` | Radius around the robot where border plants bend/break (m) |
-| `threshold`, `plant_stiffness`, `plant_damping` | `0.65`, `2.5`, `0.9` | Border stem break/bend parameters |
-| `num_hay_bales` | `32` | Hay bales along the track edges |
-| `num_flags` | `24` | Decorative flags along the track |
-| `num_pavilions` | `2` | Event pavilions near start/finish |
-| `num_spectators` | `16` | Static spectators near start/finish |
-| `num_dynamic_spectators` | `2` | Walking spectators near start/finish |
-| `num_trees`, `num_bushes`, `num_rocks`, `num_grass` | `45`, `50`, `25`, `80` | Scenery counts |
-| `sky_cubemap` | `acorn_maize_racer_gazebo/assets/sky/yokohama2.dds` | Sky cubemap URI suffix (GUI currently renders its built-in skybox; see Terrain, ground, and sky) |
-| `sun_azimuth`, `sun_elevation` | `135.0`, `45.0` | Sun direction (degrees) |
-| `fog_start`, `fog_end` | `70.0`, `260.0` | Linear fog range (m) |
-| `wind_speed` | `2.2` | Mean wind speed (m/s) |
-| `wind_direction` | `0.0` | Wind direction (degrees) |
-| `wind_gust_amplitude`, `wind_gust_period`, `wind_noise` | `0.25`, `8.0`, `0.15` | Wind gust profile |
-| `wind_force_scale` | `2.0` | Wind force factor |
-| `physics_step` | `0.008` | Physics max step size (s) |
-| `lidar_map_rate` | `10.0` | Rmagine map update rate (Hz) |
-| `lidar_map_delta_trans`, `lidar_map_delta_rot` | `0.01`, `0.01` | Rmagine map update thresholds |
-| `camera_rate`, `camera_scale` | `10.0`, `0.5` | RealSense update rate (Hz) and resolution scale |
-| `wheel_radius`, `axis_length` | `0.13`, `0.35` | Simulated wheel geometry used by the driver (m) |
-| `gear_ratio` | `43.0` | Motor gear ratio (kept for launch compatibility) |
-| `turning_adaptation` | `0.94` | Simulated skid-steer turning adaptation |
-| `max_speed` | `3.0` | Maximum linear speed clamp (m/s) |
-| `driver_rate`, `driver_timeout` | `50.0`, `0.1` | Drive loop rate and command timeout |
-| `gui`, `rviz` | `true`, `true` | Start the Gazebo GUI and RViz |
-| `rviz_profile` | `perf` | `perf` (light point-cloud view) or `full` (includes camera images) |
-| `use_sim_time`, `rviz_use_sim_time` | `true`, `true` | Use simulation time |
-| `world_name` | `acorn` | Gazebo world name used by the unpause service |
-| `race_cache_dir` | `/tmp/acorn_race_track` | Generated world cache directory |
-| `regenerate` | `false` | Ignore the cache and regenerate the race world |
-| `track_layout_out` | `""` | Optional path to write the generated centerline/start/finish/spawn layout JSON |
+| `sim_config` | package `config/sim.yaml` | Simulation parameter YAML config |
+| `sensor_config` | `""` | Optional team sensor config YAML override |
 
-Example with RViz:
+To customize settings, copy the config and edit it:
 
 ```bash
-ros2 launch acorn_maize_racer_gazebo acorn_race_track.launch.py rviz:=true
+cp src/acorn_maize_racer_gazebo/config/sim.yaml ~/sim_custom.yaml
+# edit ~/sim_custom.yaml
+ros2 launch acorn_maize_racer_gazebo acorn_race_track.launch.py \
+  sim_config:=$HOME/sim_custom.yaml
 ```
 
-Example with a shorter, wider, flat track and visual-only borders:
+Example with a custom config (RViz enabled, shorter/flatter track):
 
 ```bash
+cp src/acorn_maize_racer_gazebo/config/sim.yaml ~/sim_example.yaml
+# Set rviz: true, track_length: 120, track_width: 4.0,
+# track_curve_amplitude: 25, terrain_amplitude: 0.0,
+# border_physics_mode: visual, and adjust scenery counts as desired.
 ros2 launch acorn_maize_racer_gazebo acorn_race_track.launch.py \
-  track_length:=120 track_width:=4.0 track_curve_amplitude:=25 \
-  terrain_amplitude:=0.0 border_physics_mode:=visual \
-  num_trees:=10 num_bushes:=10 num_rocks:=4 num_grass:=20 \
-  num_hay_bales:=6 num_flags:=4 num_spectators:=4 \
-  num_dynamic_spectators:=1 num_pavilions:=1
+  sim_config:=$HOME/sim_example.yaml
 ```
 
 Gazebo's default GUI configuration starts the world paused. The launch sends
 an unpause request to `/world/<world_name>/control` about 5 seconds after
 startup, so the sensors and the rmagine map update immediately. Headless runs
 start with `gz sim -r` and do not need the unpause request. If you use a custom
-world whose name is not `acorn`, pass `world_name:=<name>`. Pressing Play in the
+world whose name is not `acorn`, set `world_name` in `sim.yaml`. Pressing Play in the
 Gazebo GUI also works.
 
 Teleop:
@@ -195,15 +149,12 @@ all ROS nodes, and Gazebo. Useful launch arguments:
 
 | Argument | Default | Description |
 |---|---|---|
+| `sim_config` | package `config/sim.yaml` | Simulation parameter YAML config (`start_delay`, `eval_time_limit`, `eval_report`, etc.) |
 | `racer_package` | `acorn_racer_template` | Team package containing `launch/racer.launch.py` |
-| `start_delay` | `5.0` | Delay before starting the racer (s) |
-| `time_limit` | `180.0` | Race time limit after the first `/cmd_vel` (s) |
-| `report_file` | `/tmp/acorn_race_evaluation.json` | JSON report output path |
 | `sensor_config` | auto | Optional sensor YAML override; otherwise auto-detects `config/sensors.yaml` in the racer package |
-| `sensor_config` (track launch) | `""` | Sensor YAML path passed to the robot generator |
 
-When using `acorn_race_track.launch.py` directly, pass
-`eval_time_limit:=...` and `eval_report:=...` instead.
+Evaluation timing and report settings are in `sim.yaml`:
+`start_delay`, `eval_time_limit`, and `eval_report`.
 
 The report contains:
 
@@ -267,14 +218,14 @@ Race track: 500.0 m x 1.00 m, seed 42, generated
 ```
 
 Repeated launches with the same arguments reuse the cache. Pass
-`regenerate:=true` after changing generator code, or delete the cache
-directory. `border_rows:=0` disables the maize border. Larger
+set `regenerate: true` after changing generator code, or delete the cache
+directory. `border_rows: 0` disables the maize border. Larger
 `terrain_amplitude` / smaller `terrain_wavelength` values create steeper
 slopes.
 
 The generator writes a `track_layout.json` with the centerline, start, finish
 and spawn poses for use by navigation or analysis tools; copy it elsewhere
-with `track_layout_out:=/path/to/layout.json`. The race border geometry comes
+via `track_layout_out` in `sim.yaml`. The race border geometry comes
 from `scripts/race_track_geometry.py` and `scripts/race_track_border.py`;
 `scripts/generate_maize_field.py` is included as an imported helper module for
 the shared scene, terrain, actor and proxy helpers.
@@ -323,7 +274,7 @@ D435 meshes do not overlap them in RViz or Gazebo.
 - `/ouster/imu` (Imu, `os_imu` frame, 100 Hz nominal)
 
 The Ouster range data is simulated by rmagine for `optix`, `embree`, and
-`vulkan`, or by Gazebo's `gpu_lidar` for `lidar_backend:=gpu`. The launch
+`vulkan`, or by Gazebo's `gpu_lidar` for `lidar_backend: gpu`. The launch
 post-processes the spawned robot SDF accordingly:
 
 - rmagine backends remove the upstream `os_sensor` `gpu_lidar` and keep the two
@@ -381,12 +332,12 @@ loaded in Gazebo.
 
 Each enabled side uses two Gazebo sensors:
 
-| Sensor | FOV | Native resolution | Default (`camera_scale:=0.5`) |
+| Sensor | FOV | Native resolution | Default (`camera_scale: 0.5`) |
 |---|---|---|---|
 | RGBD | 69° | 848×480 | 424×240 |
 | Depth camera | 87° | 424×240 | 212×120 |
 
-Use `camera_scale:=1.0` for native resolution.
+Set `camera_scale: 1.0` in `sim.yaml` for native resolution.
 
 Published topics:
 
@@ -417,7 +368,7 @@ manager ignores the children of `<sky>` and only toggles the built-in sky.
 gz-rendering likewise still loads its stock `skybox.dds`; custom skybox URIs
 are a known open enhancement (gazebosim/gz-rendering#663). The GUI therefore
 shows Gazebo's built-in skybox, not the Yokohama2 image. The asset and the
-`sky_cubemap` launch argument are retained for renderers or future Gazebo
+`sky_cubemap` config entry are retained for renderers or future Gazebo
 versions that honor the SDF field.
 
 To rebuild the cubemap from the six JPG faces (requires Pillow):
@@ -449,26 +400,21 @@ development machine:
 - rmagine map update: 10 Hz, 1 cm / 0.01 rad threshold
 - RViz uses the lightweight `perf` profile
 
-For finer terrain or higher sensor fidelity, pass e.g.:
-
-```bash
-ros2 launch acorn_maize_racer_gazebo acorn_race_track.launch.py \
-  physics_step:=0.002 terrain_resolution:=1.0 \
-  camera_rate:=30 camera_scale:=1.0 \
-  lidar_map_rate:=20 rviz_profile:=full
-```
+For finer terrain or higher sensor fidelity, copy `sim.yaml`, set e.g.
+`physics_step: 0.002`, `terrain_resolution: 1.0`, `camera_rate: 30`,
+`camera_scale: 1.0`, `lidar_map_rate: 20`, `rviz_profile: full`, and launch
+with `sim_config:=/path/to/sim.yaml`.
 
 ## Known limitations
 
 - The drive calibration defaults to `turning_adaptation=0.94` with
   `axis_length=0.35` and `wheel_radius=0.13` to match the simulated robot and
-  keep wheel odometry aligned with the Gazebo pose. Override these launch
-  arguments if calibrating another robot or surface.
+  keep wheel odometry aligned with the Gazebo pose. Change these values in `sim.yaml` if calibrating another robot or surface.
 - The Sick TIM lidars are not simulated; they are commented out in the real
   bringup as well.
 - The native RGBD colour and aligned depth are 848×480, while the raw depth
-  is 424×240. The default `camera_scale:=0.5` halves both to 424×240 and
-  212×120; use `camera_scale:=1.0` for the native profiles.
+  is 424×240. The default `camera_scale: 0.5` halves both to 424×240 and
+  212×120; set `camera_scale: 1.0` for the native profiles.
 - The camera colours are `rgb8` and depth is `16UC1`, matching RealSense, but
   the camera intrinsics are nominal D435 values rather than a per-device
   calibration.
@@ -481,12 +427,12 @@ ros2 launch acorn_maize_racer_gazebo acorn_race_track.launch.py \
   origin.
 - The world loads the Sensors system for the RealSense cameras. For rmagine
   backends the upstream `gpu_lidar` (and its nested Sensors plugin) is removed
-  from the spawned robot SDF; for `lidar_backend:=gpu` the rmagine custom
+  from the spawned robot SDF; for `lidar_backend: gpu` the rmagine custom
   sensors are removed instead and the nested Sensors plugin is stripped.
 - Embree is the CPU default and requires no dedicated GPU (`libomp-dev`/TBB
   only). Rmagine OptiX is optional and requires an NVIDIA GPU with CUDA/OptiX
   support. Vulkan is optional and requires a Vulkan-capable GPU and driver.
-  `lidar_backend:=gpu` uses Gazebo's Ogre2 renderer; a hardware GPU is optional
+  `lidar_backend: gpu` uses Gazebo's Ogre2 renderer; a hardware GPU is optional
   because Mesa software OpenGL/EGL is sufficient for the default cameras and
   GUI (though slower).
 - Human actors are visual-only and do not collide with the robot. Their

@@ -91,14 +91,19 @@ class RaceEvalAssetsTest(unittest.TestCase):
         self.assertIn("acorn_race_track.launch.py", text)
         self.assertIn('"racer_package", "acorn_racer_template"', text)
         self.assertIn("racer.launch.py", text)
-        self.assertIn('"start_delay", "5.0"', text)
-        self.assertIn('"time_limit", "180.0"', text)
-        self.assertIn('"report_file"', text)
-        self.assertIn('"sensor_config"', text)
-        self.assertIn('"config", "sensors.yaml"', text)
+        self.assertIn("sim_config", text)
+        self.assertIn("racer_package", text)
+        self.assertIn("sensor_config", text)
+        self.assertIn("racer.launch.py", text)
         self.assertIn("eval_shutdown_watcher.py", text)
         self.assertIn("OnProcessExit", text)
         self.assertIn("Shutdown", text)
+
+        cfg = __import__("yaml").safe_load(
+            (REPO / "config" / "sim.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(float(cfg["start_delay"]), 5.0)
+        self.assertEqual(float(cfg["eval_time_limit"]), 180.0)
+        self.assertEqual(cfg["eval_report"], "/tmp/acorn_race_evaluation.json")
 
     def test_shutdown_watcher_waits_for_new_report_then_exits(self):
         self.assertTrue(WATCHER.is_file())

@@ -5,6 +5,8 @@ import subprocess
 import sys
 import tempfile
 
+import yaml
+
 from ament_index_python.packages import (
     get_package_prefix,
     get_package_share_directory,
@@ -18,18 +20,14 @@ from launch.actions import (
     SetEnvironmentVariable,
     TimerAction,
 )
-from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
 
-def _bool_param(name):
-    return ParameterValue(LaunchConfiguration(name), value_type=bool)
-
-
-def _float_param(name):
-    return ParameterValue(LaunchConfiguration(name), value_type=float)
+def _as_bool(value):
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
 
 
 
@@ -185,132 +183,37 @@ def generate_launch_description():
     sdf_file = os.path.join(sdf_dir, "acorn_race.sdf")
     urdf_file = os.path.join(sdf_dir, "acorn_race.urdf")
 
-    def arg(name, default, description):
-        return DeclareLaunchArgument(
-            name, default_value=str(default), description=description)
-
+    default_sim_config = os.path.join(pkg_share, "config", "sim.yaml")
     declared_arguments = [
-        arg("race_cache_dir", "/tmp/acorn_race_track",
-            "Generated race track cache directory"),
-        arg("track_layout_out", "",
-            "Optional path to write the generated track layout JSON"),
-        arg("regenerate", "false",
-            "Regenerate the race world even if the cache exists"),
-        arg("lidar_backend", "embree",
-            "Ouster lidar: optix, embree, vulkan or gpu (Gazebo gpu_lidar)"),
-        arg("lidar_map_rate", "10.0", "Rmagine map update rate (Hz)"),
-        arg("lidar_map_delta_trans", "0.01",
-            "Rmagine map translation update threshold (m)"),
-        arg("lidar_map_delta_rot", "0.01",
-            "Rmagine map rotation update threshold (rad)"),
-        arg("world_name", "acorn",
-            "Gazebo world name used by the unpause service"),
-        arg("use_sim_time", "true", "Use Gazebo simulation time"),
-        arg("rviz_use_sim_time", "true", "Use simulated time in RViz"),
-        arg("gui", "true", "Start the Gazebo GUI"),
-        arg("rviz", "true", "Start RViz"),
-        arg("rviz_profile", "perf", "RViz display profile: full or perf"),
-        arg("camera_rate", "10.0", "RealSense camera update rate (Hz)"),
-        arg("camera_scale", "0.5",
-            "RealSense image resolution scale (1.0 = native)"),
-        arg("sensor_config", "",
-            "Optional team sensor config YAML (lidar/cameras)"),
-        arg("wheel_radius", "0.13", "Wheel radius (m)"),
-        arg("axis_length", "0.35", "Wheel axle length (m)"),
-        arg("gear_ratio", "43.0",
-            "Motor gear ratio (kept for launch compatibility)"),
-        arg("turning_adaptation", "0.94",
-            "Skid-steer turning adaptation"),
-        arg("max_speed", "3.0", "Maximum linear speed (m/s)"),
-        arg("driver_rate", "50.0", "Drive loop rate (Hz)"),
-        arg("driver_timeout", "0.1", "Drive command timeout (s)"),
-        arg("eval_time_limit", "180.0",
-            "Race evaluator time limit after first /cmd_vel (s)"),
-        arg("eval_report", "/tmp/acorn_race_evaluation.json",
-            "Race evaluator JSON report path"),
-        arg("seed", "42",
-            "Track/terrain/scenery random seed (0 = random, seed is logged)"),
-        arg("track_length", "500.0",
-            "Centerline length from start line to finish line (m)"),
-        arg("track_width", "1.0", "Track width (m)"),
-        arg("track_curve_amplitude", "90.0",
-            "Lateral sweep of the random track centerline (m)"),
-        arg("track_curve_harmonics", "4",
-            "Number of random curve harmonics in the track"),
-        arg("track_resolution", "1.0",
-            "Centerline/mesh sampling resolution along the track (m)"),
-        arg("track_lead_in", "0.5", "Run-up distance before the start line (m)"),
-        arg("track_run_off", "10.0", "Run-off distance after the finish line (m)"),
-        arg("spawn_back", "0.5",
-            "Robot spawn distance behind the start line (m)"),
-        arg("terrain_amplitude", "5.0",
-            "Terrain hill amplitude (m; larger = steeper slopes)"),
-        arg("terrain_wavelength", "70.0",
-            "Base terrain hill wavelength (m)"),
-        arg("terrain_roughness", "3", "Terrain noise octaves"),
-        arg("terrain_resolution", "2.0",
-            "Visual terrain mesh resolution (m)"),
-        arg("ground_texture", "grass",
-            "Ground texture: grass or dirt"),
-        arg("ground_texture_scale", "4.0",
-            "Ground texture repeat distance (m)"),
-        arg("border_rows", "2", "Maize border rows on each track side"),
-        arg("border_spacing", "1.0",
-            "Spacing between maize plants along the border (m)"),
-        arg("border_offset", "1.15",
-            "Distance from track edge to first maize border row (m)"),
-        arg("border_row_spacing", "0.85",
-            "Spacing between maize border rows (m)"),
-        arg("border_height_min", "1.3", "Minimum border maize height (m)"),
-        arg("border_height_max", "2.0", "Maximum border maize height (m)"),
-        arg("border_variants", "8", "Number of border maize plant variants"),
-        arg("border_leaf_count", "6", "Leaves per border maize plant"),
-        arg("border_leaf_segments", "4", "Leaf mesh segments per border plant"),
-        arg("border_chunk_length", "25.0",
-            "Merged border mesh chunk length (m)"),
-        arg("border_clear_zone", "5.0",
-            "Half-length of start/finish event clearings in the border (m)"),
-        arg("border_physics_mode", "all",
-            "Border plants: physical/lidar-visible or visual-only"),
-        arg("border_interaction_radius", "5.0",
-            "Radius around the robot where border plants bend (m)"),
-        arg("threshold", "0.65", "Stem break bend threshold (rad)"),
-        arg("plant_stiffness", "2.5", "Border maize bend spring stiffness"),
-        arg("plant_damping", "0.9", "Border maize bend spring damping"),
-        arg("num_hay_bales", "32", "Hay bales along the track edges"),
-        arg("num_flags", "24", "Decorative flags along the track"),
-        arg("num_pavilions", "2", "Event pavilions near start/finish"),
-        arg("num_spectators", "16", "Static spectators near start/finish"),
-        arg("num_dynamic_spectators", "2",
-            "Walking spectators near start/finish"),
-        arg("num_trees", "45", "Trees around the track"),
-        arg("num_bushes", "50", "Bushes around the track"),
-        arg("num_rocks", "25", "Rocks around the track"),
-        arg("num_grass", "80", "Grass tufts around the track"),
-        arg("sky_cubemap", "acorn_maize_racer_gazebo/assets/sky/yokohama2.dds",
-            "Sky cubemap URI suffix"),
-        arg("sun_azimuth", "135.0", "Sun azimuth (degrees)"),
-        arg("sun_elevation", "45.0", "Sun elevation (degrees)"),
-        arg("fog_start", "70.0", "Fog start distance (m)"),
-        arg("fog_end", "260.0", "Fog end distance (m)"),
-        arg("wind_speed", "2.2", "Mean wind speed (m/s)"),
-        arg("wind_direction", "0.0", "Wind direction (degrees)"),
-        arg("wind_gust_amplitude", "0.25",
-            "Wind gust magnitude sinus amplitude"),
-        arg("wind_gust_period", "8.0", "Wind gust period (s)"),
-        arg("wind_noise", "0.15", "Wind gust noise stddev"),
-        arg("wind_force_scale", "2.0", "Wind force factor"),
-        arg("physics_step", "0.008", "Physics max step size (s)"),
+        DeclareLaunchArgument(
+            "sim_config", default_value=default_sim_config,
+            description="Simulation parameter YAML config"),
+        DeclareLaunchArgument(
+            "sensor_config", default_value="",
+            description="Optional team sensor config YAML override"),
     ]
 
     def launch_setup(context, *args, **kwargs):
-        cfg = context.launch_configurations
-        lidar_backend = cfg.get("lidar_backend", "embree")
-        rviz_profile = cfg.get("rviz_profile", "perf").strip().lower()
+        config_path = context.launch_configurations.get(
+            "sim_config", default_sim_config)
+        with open(config_path, encoding="utf-8") as stream:
+            cfg = yaml.safe_load(stream) or {}
+        if not isinstance(cfg, dict):
+            raise RuntimeError("sim_config must contain a YAML mapping")
+        for key, value in list(cfg.items()):
+            if isinstance(value, bool):
+                cfg[key] = "true" if value else "false"
+        lidar_backend = str(cfg.get("lidar_backend", "embree"))
+        rviz_profile = str(cfg.get("rviz_profile", "perf")).strip().lower()
         if rviz_profile not in ("full", "perf"):
             raise RuntimeError("rviz_profile must be 'full' or 'perf'")
         selected_rviz_config = (
             rviz_config if rviz_profile == "full" else rviz_config_perf)
+        gui = _as_bool(cfg.get("gui", True))
+        rviz = _as_bool(cfg.get("rviz", True))
+        use_sim_time = _as_bool(cfg.get("use_sim_time", True))
+        rviz_use_sim_time = _as_bool(cfg.get("rviz_use_sim_time", True))
+        world_name = str(cfg.get("world_name", "acorn"))
 
         cmd = [
             sys.executable, race_generator,
@@ -319,7 +222,7 @@ def generate_launch_description():
             "--output-json", "true",
         ]
         for name, flag in RACE_ARGUMENTS:
-            cmd.extend([flag, cfg.get(name, "")])
+            cmd.extend([flag, str(cfg.get(name, ""))])
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
             sys.stderr.write(proc.stderr)
@@ -353,12 +256,14 @@ def generate_launch_description():
             f"hay_bales={summary.get('hay_bales', 0)}, "
             f"scenery={summary.get('scenery', {})}"))
 
-        sensor_config = cfg.get("sensor_config", "").strip()
+        sensor_config = (
+            context.launch_configurations.get("sensor_config", "").strip()
+            or str(cfg.get("sensor_config", "")).strip())
         robot_cmd = [
             sys.executable, robot_generator, xacro_file, sdf_file, urdf_file,
             "--lidar-backend", lidar_backend,
-            "--camera-rate", cfg.get("camera_rate", "10.0"),
-            "--camera-scale", cfg.get("camera_scale", "0.5"),
+            "--camera-rate", str(cfg.get("camera_rate", "10.0")),
+            "--camera-scale", str(cfg.get("camera_scale", "0.5")),
         ]
         if sensor_config:
             robot_cmd.extend(["--sensor-config", sensor_config])
@@ -382,9 +287,10 @@ def generate_launch_description():
             "IGN_GAZEBO_RESOURCE_PATH": resource_path,
             "GZ_SIM_SYSTEM_PLUGIN_PATH": plugin_path_value,
             "IGN_GAZEBO_SYSTEM_PLUGIN_PATH": plugin_path_value,
-            "ACORN_RACE_TIME_LIMIT": cfg.get("eval_time_limit", "180.0"),
-            "ACORN_RACE_REPORT_FILE": cfg.get(
-                "eval_report", "/tmp/acorn_race_evaluation.json"),
+            "ACORN_RACE_TIME_LIMIT": str(
+                cfg.get("eval_time_limit", "180.0")),
+            "ACORN_RACE_REPORT_FILE": str(
+                cfg.get("eval_report", "/tmp/acorn_race_evaluation.json")),
             "ACORN_SENSOR_CONFIG": sensor_config,
         }
         gz_server = ExecuteProcess(
@@ -394,23 +300,21 @@ def generate_launch_description():
             period=4.0,
             actions=[ExecuteProcess(
                 cmd=gazebo_sim + ["-g", "-v", "4", world],
-                output="screen", additional_env=gz_env,
-                condition=IfCondition(LaunchConfiguration("gui")))])
+                output="screen", additional_env=gz_env)])
         unpause_gazebo = TimerAction(
             period=5.0,
             actions=[ExecuteProcess(
-                cmd=service_cli + ["-s",
-                     ["/world/", LaunchConfiguration("world_name"), "/control"],
-                     "--reqtype", control_type,
-                     "--reptype", bool_type,
-                     "--timeout", "5000", "--req", "pause: false"],
-                output="screen")],
-            condition=IfCondition(LaunchConfiguration("gui")))
+                cmd=service_cli + [
+                    "-s", f"/world/{world_name}/control",
+                    "--reqtype", control_type,
+                    "--reptype", bool_type,
+                    "--timeout", "5000", "--req", "pause: false"],
+                output="screen")])
         robot_state_publisher = Node(
             package="robot_state_publisher",
             executable="robot_state_publisher",
             name="robot_state_publisher", output="screen",
-            parameters=[{"use_sim_time": _bool_param("use_sim_time"),
+            parameters=[{"use_sim_time": use_sim_time,
                          "robot_description": robot_description}])
         spawn = Node(
             package="ros_gz_sim", executable="create",
@@ -426,31 +330,36 @@ def generate_launch_description():
             package="acorn_maize_racer_gazebo", executable="depth_image_converter.py",
             name="depth_image_converter", output="screen",
             parameters=[{"scale": 1000.0, "camera_names": ["left", "right"],
-                         "use_sim_time": _bool_param("use_sim_time")}])
+                         "use_sim_time": use_sim_time}])
         acorn_drive = Node(
             package="acorn_maize_racer_gazebo",
             executable="acorn_drive_node",
             name="acorn_drive_node", output="screen",
-            parameters=[{"rate": _float_param("driver_rate"),
-                         "timeout": _float_param("driver_timeout"),
-                         "max_speed": _float_param("max_speed"),
-                         "wheel_radius": _float_param("wheel_radius"),
-                         "axis_length": _float_param("axis_length"),
-                         "gear_ratio": _float_param("gear_ratio"),
-                         "turning_adaptation": _float_param("turning_adaptation"),
+            parameters=[{"rate": float(cfg.get("driver_rate", 50.0)),
+                         "timeout": float(cfg.get("driver_timeout", 0.1)),
+                         "max_speed": float(cfg.get("max_speed", 3.0)),
+                         "wheel_radius": float(cfg.get("wheel_radius", 0.13)),
+                         "axis_length": float(cfg.get("axis_length", 0.35)),
+                         "gear_ratio": float(cfg.get("gear_ratio", 43.0)),
+                         "turning_adaptation": float(
+                             cfg.get("turning_adaptation", 0.94)),
                          "publish_odom": True, "publish_tf": True,
                          "odom_frame_id": "odom",
                          "base_frame_id": "base_footprint",
-                         "use_sim_time": _bool_param("use_sim_time")}])
-        rviz = Node(
+                         "use_sim_time": use_sim_time}])
+        rviz_node = Node(
             package="rviz2", executable="rviz2", name="rviz2",
             output="screen", arguments=["-d", selected_rviz_config],
-            parameters=[{"use_sim_time": _bool_param("rviz_use_sim_time")}],
-            condition=IfCondition(LaunchConfiguration("rviz")))
-        return [set_env, set_ign_env, set_plugin_env, set_ign_plugin_env,
-                log, log_track, gz_server, gz_gui, unpause_gazebo,
-                robot_state_publisher, spawn, bridge, acorn_drive,
-                depth_converter, rviz]
+            parameters=[{"use_sim_time": rviz_use_sim_time}])
+        actions = [set_env, set_ign_env, set_plugin_env, set_ign_plugin_env,
+                   log, log_track, gz_server]
+        if gui:
+            actions.extend([gz_gui, unpause_gazebo])
+        actions.extend([robot_state_publisher, spawn, bridge, acorn_drive,
+                        depth_converter])
+        if rviz:
+            actions.append(rviz_node)
+        return actions
 
     return LaunchDescription(
         declared_arguments + [OpaqueFunction(function=launch_setup)])
