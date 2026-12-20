@@ -1,8 +1,8 @@
 # ROS <-> Gazebo Transport bridge for the acorn simulation.
 #
-# The real differential-drive node owns /odom and odom -> base_footprint TF,
-# and it subscribes to ROS /cmd_vel directly.  Therefore there is deliberately
-# no /odom, /tf, or cmd_vel entry here.
+# The acorn_drive_node owns /odom and odom -> base_footprint TF, and it
+# subscribes to ROS /cmd_vel directly. Therefore there is deliberately no
+# /odom, /tf, or cmd_vel entry here.
 
 # Simulation clock
 - topic_name: "/clock"
@@ -10,7 +10,7 @@
   gz_type_name: "gz.msgs.Clock"
   direction: GZ_TO_ROS
 
-# Wheel joint states (consumed by robot_state_publisher and the Roboteq bridge)
+# Wheel joint states (consumed by robot_state_publisher and acorn_drive_node)
 - topic_name: "/joint_states"
   ros_type_name: "sensor_msgs/msg/JointState"
   gz_type_name: "gz.msgs.Model"
@@ -45,7 +45,14 @@
   direction: GZ_TO_ROS
   lazy: true
 
-# Wheel velocity commands from roboteq_sim_bridge to the Gazebo JointControllers
+# Used by the race evaluator to start timing on the first velocity command.
+- ros_topic_name: "/cmd_vel"
+  gz_topic_name: "/cmd_vel"
+  ros_type_name: "geometry_msgs/msg/Twist"
+  gz_type_name: "gz.msgs.Twist"
+  direction: ROS_TO_GZ
+
+# Wheel velocity commands from acorn_drive_node to the Gazebo JointControllers
 - topic_name: "/acorn/wheels/left_front/cmd_vel"
   ros_type_name: "std_msgs/msg/Float64"
   gz_type_name: "gz.msgs.Double"

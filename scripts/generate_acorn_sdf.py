@@ -2,9 +2,9 @@
 """Generate the robot descriptions spawned into Gazebo and shown in RViz.
 
 The vendored acorn robot URDF contains a DiffDrive system plugin.  For the
-simulation we drive the four wheel joints from the real acorn_differential_drive
-node through the Roboteq simulation bridge, so the DiffDrive plugin must not
-run.  The upstream description is left untouched; instead this script converts
+simulation we drive the four wheel joints from acorn_drive_node, so the
+DiffDrive plugin must not run.  The upstream description is left untouched;
+instead this script converts
 the wrapper xacro to SDF and removes only the plugins/visuals that are replaced
 by acorn_maize_racer_gazebo.
 
@@ -214,8 +214,8 @@ def limit_joint_state_rate(root, rate_hz=100):
     """The upstream JointStatePublisher plugin publishes every physics step.
 
     At a 1 ms step that is 1 kHz on the ROS side, which is unnecessary for the
-    bridge, robot_state_publisher, and the Roboteq adapter. The plugin supports
-    an <update_rate> parameter, so add one in the generated SDF.
+    bridge, robot_state_publisher, and acorn_drive_node. The plugin supports an
+    <update_rate> parameter, so add one in the generated SDF.
     """
     updated = 0
     for plugin in root.iter("plugin"):

@@ -34,6 +34,22 @@ class SteeringCalibrationTest(unittest.TestCase):
             "wheel_radius", "axis_length", "turning_adaptation"))
         self.assertEqual(values, (0.13, 0.35, 0.94))
 
+    def test_package_owns_drive_node_without_removed_dependencies(self):
+        launch_text = LAUNCH_FILE.read_text(encoding="utf-8")
+        self.assertIn('executable="acorn_drive_node"', launch_text)
+        self.assertNotIn("roboteq_sim_bridge", launch_text)
+        self.assertNotIn("acorn_differential_drive", launch_text)
+        self.assertNotIn("roboteq", launch_text.lower())
+
+        package_xml = (REPO / "package.xml").read_text(encoding="utf-8")
+        for dependency in ("acorn_differential_drive", "roboteq_msgs",
+                           "roboteq_driver", "serial"):
+            self.assertNotIn(dependency, package_xml)
+
+        cmake_text = (REPO / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn("acorn_drive_node", cmake_text)
+        self.assertTrue((REPO / "src" / "acorn_drive_node.cpp").is_file())
+
     def test_generated_wheel_collisions_are_smooth_spheres(self):
         import sys
         import xml.etree.ElementTree as ET

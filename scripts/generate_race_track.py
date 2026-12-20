@@ -22,7 +22,7 @@ import race_track_border as rtb
 import race_track_geometry as rtg
 from lidar_backend import DEFAULT_LIDAR_BACKEND, LIDAR_BACKENDS, configure_world
 
-VERSION = 8
+VERSION = 9
 SPAWN_DROP = 0.06
 
 
@@ -358,6 +358,86 @@ def write_json(path, data):
         json.dump(data, f, indent=2)
 
 
+def _parse_pose(text):
+    values = [float(v) for v in (text or "").split()]
+    while len(values) < 6:
+        values.append(0.0)
+    return values[:6]
+
+
+def write_centerline(path, track):
+    with open(path, "w", encoding="utf-8") as f:
+        for s in track.s_values:
+            x, y = track.xy(s)
+            f.write(f"{s:.6f} {x:.5f} {y:.5f}\n")
+
+
+def write_eval_objects(world, path, args):
+    """Write approximate footprints for non-maize objects to detect touches."""
+    pillar_y = args.track_width * 0.5 + 0.55
+    with open(path, "w", encoding="utf-8") as f:
+        for child in world:
+            if child.tag == "include":
+                name = child.findtext("name", "")
+                pose = _parse_pose(child.findtext("pose", ""))
+                x, y, yaw = pose[0], pose[1], pose[5]
+                if name.startswith("hay_bale_"):
+                    f.write(f"box {name} {x:.5f} {y:.5f} {yaw:.5f} "
+                            "0.60000 0.27500\n")
+                elif name.startswith("tree_"):
+                    f.write(f"circle {name} - {x:.5f} {y:.5f} 0.45000\n")
+                elif name.startswith("bush_"):
+                    f.write(f"circle {name} - {x:.5f} {y:.5f} 0.50000\n")
+                elif name.startswith("rock_"):
+                    f.write(f"circle {name} - {x:.5f} {y:.5f} 0.40000\n")
+                elif name.startswith("grass_"):
+                    f.write(f"circle {name} - {x:.5f} {y:.5f} 0.15000\n")
+            elif child.tag == "model":
+                name = child.get("name", "")
+                pose = _parse_pose(child.findtext("pose", ""))
+                x, y, yaw = pose[0], pose[1], pose[5]
+                if name.startswith("flag_"):
+                    f.write(f"circle {name} - {x:.5f} {y:.5f} 0.10000\n")
+                elif name.startswith("pavilion_"):
+                    f.write(f"box {name} {x:.5f} {y:.5f} {yaw:.5f} "
+                            "3.15000 3.15000\n")
+                elif name in ("start_gantry", "finish_gantry"):
+                    for side in (-1.0, 1.0):
+                        local_y = side * pillar_y
+                        px = x - math.sin(yaw) * local_y
+                        py = y + math.cos(yaw) * local_y
+                        f.write(f"box {name} {px:.5f} {py:.5f} {yaw:.5f} "
+                                "0.36000 0.36000\n")
+            elif child.tag == "actor":
+                name = child.get("name", "")
+                waypoint_pose = child.find(
+                    "./script/trajectory/waypoint/pose")
+                if waypoint_pose is None or not waypoint_pose.text:
+                    continue
+                pose = _parse_pose(waypoint_pose.text)
+                x, y = pose[0], pose[1]
+                follow = f"{name}_lidar"
+                f.write(f"circle {name} {follow} {x:.5f} {y:.5f} 0.28000\n")
+
+
+def add_eval_plugin(world, field_dir, track, args):
+    plugin = ET.SubElement(world, "plugin", {
+        "filename": "libacorn_race_evaluator.so",
+        "name": "acorn::RaceEvaluator"})
+    ET.SubElement(plugin, "centerline_file").text = os.path.abspath(
+        os.path.join(field_dir, "track_centerline.txt"))
+    ET.SubElement(plugin, "objects_file").text = os.path.abspath(
+        os.path.join(field_dir, "race_objects.txt"))
+    plants_path = os.path.join(field_dir, "border_plants.txt")
+    if os.path.exists(plants_path):
+        ET.SubElement(plugin, "plants_file").text = os.path.abspath(plants_path)
+    ET.SubElement(plugin, "robot_model").text = "acorn"
+    ET.SubElement(plugin, "robot_link").text = "base_footprint"
+    ET.SubElement(plugin, "track_length").text = f"{track.length:.5f}"
+    ET.SubElement(plugin, "time_limit").text = "180.0"
+    ET.SubElement(plugin, "report_file").text = "/tmp/acorn_race_evaluation.json"
+
+
 def main():
     args = parse_args()
     package_share = args.package_share
@@ -454,6 +534,9 @@ def main():
         world, track, args, height, scenery_rng, terrain_bounds,
         [(px, py) for px, py in pavilions])
     gm.add_actor_proxy_plugin(world, proxies)
+    write_centerline(os.path.join(field_dir, "track_centerline.txt"), track)
+    write_eval_objects(world, os.path.join(field_dir, "race_objects.txt"), args)
+    add_eval_plugin(world, field_dir, track, args)
 
     spawn_s = -min(track.lead_in - 0.1, max(0.0, args.spawn_back))
     spawn = track.pose(spawn_s)

@@ -213,14 +213,18 @@ def generate_launch_description():
         arg("camera_rate", "10.0", "RealSense camera update rate (Hz)"),
         arg("camera_scale", "0.5",
             "RealSense image resolution scale (1.0 = native)"),
-        arg("wheel_radius", "0.13", "acorn_differential_drive wheel radius"),
-        arg("axis_length", "0.35", "acorn_differential_drive axle length"),
-        arg("gear_ratio", "43.0", "Motor gear ratio used by the Roboteq bridge"),
+        arg("wheel_radius", "0.13", "Wheel radius (m)"),
+        arg("axis_length", "0.35", "Wheel axle length (m)"),
+        arg("gear_ratio", "43.0",
+            "Motor gear ratio (kept for launch compatibility)"),
         arg("turning_adaptation", "0.94",
-            "acorn_differential_drive turning adaptation"),
-        arg("driver_rate", "50.0", "acorn_differential_drive loop rate"),
-        arg("driver_timeout", "0.1",
-            "acorn_differential_drive command timeout"),
+            "Skid-steer turning adaptation"),
+        arg("driver_rate", "50.0", "Drive loop rate (Hz)"),
+        arg("driver_timeout", "0.1", "Drive command timeout (s)"),
+        arg("eval_time_limit", "180.0",
+            "Race evaluator time limit after first /cmd_vel (s)"),
+        arg("eval_report", "/tmp/acorn_race_evaluation.json",
+            "Race evaluator JSON report path"),
         arg("seed", "42",
             "Track/terrain/scenery random seed (0 = random, seed is logged)"),
         arg("track_length", "500.0",
@@ -371,6 +375,9 @@ def generate_launch_description():
             "IGN_GAZEBO_RESOURCE_PATH": resource_path,
             "GZ_SIM_SYSTEM_PLUGIN_PATH": plugin_path_value,
             "IGN_GAZEBO_SYSTEM_PLUGIN_PATH": plugin_path_value,
+            "ACORN_RACE_TIME_LIMIT": cfg.get("eval_time_limit", "180.0"),
+            "ACORN_RACE_REPORT_FILE": cfg.get(
+                "eval_report", "/tmp/acorn_race_evaluation.json"),
         }
         gz_server = ExecuteProcess(
             cmd=gazebo_sim + ["-s", "-r", "-v", "4", world],
@@ -407,22 +414,15 @@ def generate_launch_description():
             package="ros_gz_bridge", executable="parameter_bridge",
             name="acorn_bridge", output="screen",
             parameters=[{"config_file": bridge_config}])
-        roboteq_sim_bridge = Node(
-            package="acorn_maize_racer_gazebo", executable="roboteq_sim_bridge.py",
-            name="roboteq_sim_bridge", output="screen",
-            parameters=[{"gear_ratio": _float_param("gear_ratio"),
-                         "feedback_rate": _float_param("driver_rate"),
-                         "command_timeout": 0.5,
-                         "use_sim_time": _bool_param("use_sim_time")}])
         depth_converter = Node(
             package="acorn_maize_racer_gazebo", executable="depth_image_converter.py",
             name="depth_image_converter", output="screen",
             parameters=[{"scale": 1000.0, "camera_names": ["left", "right"],
                          "use_sim_time": _bool_param("use_sim_time")}])
-        differential_drive = Node(
-            package="acorn_differential_drive",
-            executable="acorn_differential_drive_node",
-            name="acorn_differential_drive_node", output="screen",
+        acorn_drive = Node(
+            package="acorn_maize_racer_gazebo",
+            executable="acorn_drive_node",
+            name="acorn_drive_node", output="screen",
             parameters=[{"rate": _float_param("driver_rate"),
                          "timeout": _float_param("driver_timeout"),
                          "wheel_radius": _float_param("wheel_radius"),
@@ -440,8 +440,8 @@ def generate_launch_description():
             condition=IfCondition(LaunchConfiguration("rviz")))
         return [set_env, set_ign_env, set_plugin_env, set_ign_plugin_env,
                 log, log_track, gz_server, gz_gui, unpause_gazebo,
-                robot_state_publisher, spawn, bridge, roboteq_sim_bridge,
-                depth_converter, differential_drive, rviz]
+                robot_state_publisher, spawn, bridge, acorn_drive,
+                depth_converter, rviz]
 
     return LaunchDescription(
         declared_arguments + [OpaqueFunction(function=launch_setup)])

@@ -19,8 +19,7 @@
   <build_depend condition="$ROS_DISTRO != 'humble'">gz_sim_vendor</build_depend>
   <build_depend condition="$ROS_DISTRO != 'humble'">gz_plugin_vendor</build_depend>
 
-  <exec_depend>acorn_differential_drive</exec_depend>
-  <exec_depend>roboteq_msgs</exec_depend>
+  <exec_depend>acorn_racer_template</exec_depend>
   <exec_depend>rmagine</exec_depend>
   <exec_depend>rmagine_gazebo_plugins</exec_depend>
 
@@ -32,10 +31,13 @@
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>xacro</exec_depend>
 
+  <depend>rclcpp</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>tf2_ros</depend>
   <exec_depend>rclpy</exec_depend>
-  <exec_depend>sensor_msgs</exec_depend>
-  <exec_depend>std_msgs</exec_depend>
-  <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>rosgraph_msgs</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
 

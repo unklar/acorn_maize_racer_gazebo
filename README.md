@@ -19,9 +19,9 @@ robot-description package. It adds:
 - RealSense D435 models and simulated depth cameras
 - the Ouster internal IMU
 - a ROS <=> Gazebo bridge for all simulated sensors
-- a Roboteq simulation bridge that lets the real
-  [`acorn_differential_drive`](../fre-acorn-differential-drive) node steer the
-  simulated robot
+- a built-in differential-drive node that converts `/cmd_vel` to four wheel
+  velocity commands and computes `/odom` plus the `odom -> base_footprint` TF
+  from the simulated wheel joints
 
 ## Dependencies
 
@@ -42,41 +42,22 @@ regardless of the lidar backend.
 
 The following packages must also be present in the workspace:
 
-- `acorn_differential_drive` (`fre-acorn-differential-drive`)
-- `roboteq_msgs` and `roboteq_driver` (`fre-roboteq`)
-- `serial` (ROS 2 port, for example `https://github.com/jinmenglei/serial`)
 - `rmagine` (`https://github.com/uos/rmagine`)
 - `rmagine_gazebo_plugins` (`https://github.com/unklar/rmagine_gazebo_plugins`)
 
-`roboteq_driver` is still a build dependency of `acorn_differential_drive`,
-even though the simulation does not open a serial port.
-
 ```bash
 cd ~/acorn_ws/src
-git clone git@github.com:osnabotics/fre-acorn-differential-drive.git
-git clone git@github.com:osnabotics/fre-roboteq.git
-git clone https://github.com/jinmenglei/serial.git serial
 git clone https://github.com/uos/rmagine.git
 git clone https://github.com/unklar/rmagine_gazebo_plugins.git
 
 cd ~/acorn_ws
 colcon build --symlink-install \
-  --packages-select serial roboteq_msgs roboteq_driver \
-    acorn_differential_drive \
-    rmagine rmagine_gazebo_plugins acorn_maize_racer_gazebo \
-  --cmake-args \
-    -DCMAKE_PROJECT_INCLUDE=$(pwd)/src/acorn_maize_racer_gazebo/cmake/ament_target_dependencies_compat.cmake
+  --packages-select rmagine rmagine_gazebo_plugins acorn_maize_racer_gazebo
 source install/setup.bash
 ```
 
-`ament_target_dependencies()` was removed in ROS 2 Lyrical. The compatibility
-file is a no-op on distributions that still provide the macro. It is needed
-only because the upstream `acorn_differential_drive` and `roboteq_driver`
-packages still call that macro. `acorn_maize_racer_gazebo` itself does not use
-it.
-
 For subsequent rebuilds of only `acorn_maize_racer_gazebo` or
-`rmagine_gazebo_plugins`, omit the CMake argument:
+`rmagine_gazebo_plugins`:
 
 ```bash
 colcon build --symlink-install \
@@ -144,9 +125,9 @@ Important launch arguments (see `--show-args` for the full list):
 | `lidar_map_delta_trans`, `lidar_map_delta_rot` | `0.01`, `0.01` | Rmagine map update thresholds |
 | `camera_rate`, `camera_scale` | `10.0`, `0.5` | RealSense update rate (Hz) and resolution scale |
 | `wheel_radius`, `axis_length` | `0.13`, `0.35` | Simulated wheel geometry used by the driver (m) |
-| `gear_ratio` | `43.0` | Roboteq gear ratio |
+| `gear_ratio` | `43.0` | Motor gear ratio (kept for launch compatibility) |
 | `turning_adaptation` | `0.94` | Simulated skid-steer turning adaptation |
-| `driver_rate`, `driver_timeout` | `50.0`, `0.1` | Real driver loop rate and command timeout |
+| `driver_rate`, `driver_timeout` | `50.0`, `0.1` | Drive loop rate and command timeout |
 | `gui`, `rviz` | `true`, `true` | Start the Gazebo GUI and RViz |
 | `rviz_profile` | `perf` | `perf` (light point-cloud view) or `full` (includes camera images) |
 | `use_sim_time`, `rviz_use_sim_time` | `true`, `true` | Use simulation time |
@@ -184,6 +165,49 @@ Teleop:
 ```bash
 ros2 run teleop_twist_keyboard teleop_twist_keyboard
 ```
+
+Simple example forward-looking freespace racer (separate package):
+
+```bash
+ros2 launch acorn_racer_template freespace_racer.launch.py
+```
+
+## Race evaluation
+
+The generated race world loads the `acorn_race_evaluator` Gazebo world plugin.
+It starts timing on the first `/cmd_vel` message, tracks progress along the
+generated track centerline, and writes a JSON report when the robot finishes
+the track or reaches the settable time limit (default 180 s):
+
+```bash
+ros2 launch acorn_maize_racer_gazebo acorn_race_eval.launch.py
+```
+
+This launches the race simulation and starts
+`acorn_racer_template/freespace_racer.py` after a 5 s startup delay. After the
+evaluation report is written, the launch automatically shuts down the racer,
+all ROS nodes, and Gazebo. Useful launch arguments:
+
+| Argument | Default | Description |
+|---|---|---|
+| `start_delay` | `5.0` | Delay before starting the template racer (s) |
+| `time_limit` | `180.0` | Race time limit after the first `/cmd_vel` (s) |
+| `report_file` | `/tmp/acorn_race_evaluation.json` | JSON report output path |
+
+When using `acorn_race_track.launch.py` directly, pass
+`eval_time_limit:=...` and `eval_report:=...` instead.
+
+The report contains:
+
+- `elapsed_time`, `time_limit`, `finished`, `end_reason`
+- `progress_m`, `progress_percent`, `track_length`
+- `maize_touched`, `maize_damaged`, and their plant name lists
+- `other_objects_touched` plus the unique object name list
+
+Maize touch counting uses the stem/footprint contact region; leaf-only visual
+contact is ignored. A plant counts as damaged when its stem is flattened
+(tilted close to the ground). Other objects (maize excluded) are counted at
+most once per named object.
 
 ## Race track environment
 
@@ -232,33 +256,24 @@ Humble, Jazzy and Lyrical.
 
 ## How the differential drive is simulated
 
-The real `acorn_differential_drive_node` is launched unmodified. It computes
-wheel commands from `/cmd_vel` and integrates `/odom` from wheel feedback.
-
-Because Gazebo has no Roboteq controllers, `roboteq_sim_bridge.py` emulates
-them:
+The package's built-in C++ `acorn_drive_node` converts `/cmd_vel` directly to
+four wheel velocity commands and integrates `/odom` from the simulated wheel
+joint states:
 
 ```
-/cmd_vel -> acorn_differential_drive_node
-         -> four roboteq_msgs/Command
-         -> roboteq_sim_bridge
+/cmd_vel -> acorn_drive_node
          -> four std_msgs/Float64
          -> ros_gz_bridge
          -> four gz JointController wheel joints
-```
 
-Feedback flows the other way:
-
-```
 gz /joint_states -> ros_gz_bridge -> /joint_states
-                 -> roboteq_sim_bridge
-                 -> four roboteq_msgs/Feedback
-                 -> acorn_differential_drive_node
+                 -> acorn_drive_node
+                 -> /odom and odom -> base_footprint TF
 ```
 
-The real driver owns `/odom` and `odom -> base_footprint`, so there is no
-Gazebo odometry bridge. The race-track launch overrides the real robot's
-driver calibration with values matching the generated URDF geometry
+There is no intermediate motor-controller message layer. The drive node owns
+`/odom` and `odom -> base_footprint`, so there is no Gazebo odometry bridge.
+The launch uses calibration values matching the generated URDF geometry
 (`wheel_radius=0.13`, `axis_length=0.35`) and the simulated four-wheel skid
 steer response (`turning_adaptation=0.94`). The visual wheels stay cylindrical,
 while their Gazebo collision shapes are spheres of the same radius so wheel
@@ -426,11 +441,10 @@ ros2 launch acorn_maize_racer_gazebo acorn_race_track.launch.py \
 
 ## Known limitations
 
-- The real robot's driver uses `turning_adaptation=0.53` for its own skid-steer
-  slip; this simulation launch defaults to `0.94` with `axis_length=0.35` and
-  `wheel_radius=0.13` to match the simulated robot and keep wheel odometry
-  aligned with the Gazebo pose. Override these launch arguments if calibrating
-  another robot or surface.
+- The drive calibration defaults to `turning_adaptation=0.94` with
+  `axis_length=0.35` and `wheel_radius=0.13` to match the simulated robot and
+  keep wheel odometry aligned with the Gazebo pose. Override these launch
+  arguments if calibrating another robot or surface.
 - The Sick TIM lidars are not simulated; they are commented out in the real
   bringup as well.
 - The native RGBD colour and aligned depth are 848×480, while the raw depth
@@ -483,6 +497,8 @@ Tests:
   for `acorn_race_track.launch.py` (on Humble, where the Gazebo Python
   transport bindings are not installed by default, the test validates the
   commanded turn through `/odom` instead of the direct Gazebo pose topic)
+- `test/test_race_eval.py`: evaluator metadata files, generated world plugin,
+  and evaluation launch-file checks
 
 ## Maintainer
 
