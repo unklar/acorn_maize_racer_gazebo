@@ -57,12 +57,12 @@ DEFAULT_LIDAR = {
 }
 DEFAULT_CAMERAS = {
     "left": {
-        "enabled": True,
+        "enabled": False,
         "position": {"x": 0.0, "y": 0.20, "z": 0.386474},
         "rpy": {"roll": 0.0, "pitch": 0.6, "yaw": math.pi / 2.0},
     },
     "right": {
-        "enabled": True,
+        "enabled": False,
         "position": {"x": 0.0, "y": -0.20, "z": 0.381066},
         "rpy": {"roll": 0.0, "pitch": 0.6, "yaw": -math.pi / 2.0},
     },
@@ -114,10 +114,24 @@ def _parse_sensor_rpy(raw, name, default):
     }
 
 
+def default_sensor_config():
+    return {
+        "lidar": {
+            "vertical_lines": DEFAULT_LIDAR["vertical_lines"],
+            "position": dict(DEFAULT_LIDAR["position"]),
+            "rpy": dict(DEFAULT_LIDAR["rpy"]),
+        },
+        "cameras": {
+            "left": {"enabled": False},
+            "right": {"enabled": False},
+        },
+    }
+
+
 def load_sensor_config(path):
     """Load and validate an optional team sensor configuration YAML."""
     if not path:
-        return None
+        return default_sensor_config()
     with open(path, encoding="utf-8") as stream:
         raw = yaml.safe_load(stream)
     if raw is None:
@@ -182,6 +196,13 @@ def load_sensor_config(path):
         if not isinstance(enabled, bool):
             raise ValueError(f"camera {side}: enabled must be true or false")
         if not enabled:
+            # Still validate any supplied fields for disabled cameras.
+            _parse_sensor_xyz(
+                side_raw.get("position"), f"camera {side}",
+                DEFAULT_CAMERAS[side]["position"], CAMERA_BOUNDS)
+            _parse_sensor_rpy(
+                side_raw.get("rpy"), f"camera {side}",
+                DEFAULT_CAMERAS[side]["rpy"])
             cameras[side] = {"enabled": False}
             continue
         cameras[side] = {

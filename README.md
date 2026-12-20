@@ -219,9 +219,11 @@ A team package can include `config/sensors.yaml`; the evaluation launch
 auto-detects it from the racer package share directory and validates it during
 robot SDF generation. Teams can choose lidar vertical lines (`8`, `16`, `32`,
 `64`, `128`), move/rotate the lidar within the allowed bounds, and enable up to
-two RealSense D435 cameras with custom poses. Invalid configs fail launch with
-a clear error. See the workspace root `README.md` for the complete schema,
-bounds, and fixed sensor properties.
+two RealSense D435 cameras with custom poses. Cameras are **disabled by
+default** (`enabled: false`); disabled camera links, visuals, collisions, and
+Gazebo sensors are omitted completely. Invalid configs fail launch with a clear
+error. See the workspace root `README.md` for the complete schema, bounds, and
+fixed sensor properties.
 
 Scoring uses absolute progress in meters, floored at zero:
 
@@ -373,7 +375,11 @@ Phidgets IMU remains available on `/imu/data`.
 
 ### RealSense D435
 
-Each side uses two Gazebo sensors:
+Cameras are disabled by default. Enable `left` and/or `right` in
+`config/sensors.yaml` (`enabled: true`) to spawn them; disabled cameras are not
+loaded in Gazebo.
+
+Each enabled side uses two Gazebo sensors:
 
 | Sensor | FOV | Native resolution | Default (`camera_scale:=0.5`) |
 |---|---|---|---|

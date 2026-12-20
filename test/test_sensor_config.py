@@ -47,6 +47,42 @@ class SensorConfigTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="acorn_sensor_cfg_"))
 
+    def test_cameras_are_disabled_by_default(self):
+        proc, sdf_path, urdf_path = run_generator(self.tmp)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+        urdf = ET.parse(urdf_path).getroot()
+        camera_names = [
+            el.get("name", "") for el in urdf
+            if el.tag in ("link", "joint")
+        ]
+        self.assertFalse(any(
+            name.startswith(("camera_left", "camera_right",
+                             "realsense_left", "realsense_right"))
+            for name in camera_names))
+
+        sdf = ET.parse(sdf_path).getroot()
+        sensors = {s.get("name"): s for s in sdf.iter("sensor")}
+        self.assertFalse(any(name.startswith("camera_") for name in sensors))
+        self.assertIn("os_sensor_rmagine", sensors)
+        sdf_text = sdf_path.read_text(encoding="utf-8")
+        self.assertNotIn("camera_left", sdf_text)
+        self.assertNotIn("camera_right", sdf_text)
+        self.assertNotIn("realsense_left", sdf_text)
+        self.assertNotIn("realsense_right", sdf_text)
+
+    def test_camera_stays_disabled_unless_enabled_true(self):
+        config = """
+cameras:
+  left:
+    position: {x: 0.0, y: 0.20, z: 0.38}
+"""
+        proc, sdf_path, _ = run_generator(self.tmp, config)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        sdf = ET.parse(sdf_path).getroot()
+        sensors = {s.get("name"): s for s in sdf.iter("sensor")}
+        self.assertFalse(any(name.startswith("camera_") for name in sensors))
+
     def test_custom_sensor_config_updates_robot(self):
         config = """
 lidar:
