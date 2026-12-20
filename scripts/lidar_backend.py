@@ -11,14 +11,14 @@ system that the worlds already load for the RealSense cameras.
 import os
 import xml.etree.ElementTree as ET
 
-DEFAULT_LIDAR_BACKEND = "optix"
+DEFAULT_LIDAR_BACKEND = "embree"
 RMAGINE_BACKENDS = ("optix", "embree", "vulkan")
 LIDAR_BACKENDS = RMAGINE_BACKENDS + ("gpu",)
 
 BACKEND_DESCRIPTIONS = {
-    "optix": "rmagine OptiX (NVIDIA GPU)",
-    "embree": "rmagine Embree (CPU)",
-    "vulkan": "rmagine Vulkan (GPU)",
+    "optix": "rmagine OptiX (optional NVIDIA GPU)",
+    "embree": "rmagine Embree (CPU default)",
+    "vulkan": "rmagine Vulkan (optional GPU)",
     "gpu": "Gazebo gpu_lidar (Ogre2)",
 }
 

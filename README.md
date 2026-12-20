@@ -33,12 +33,13 @@ and RealSense D435 model are vendored in this package; no external
 robot-description package is needed.
 
 The Ouster lidar backend is selected with the `lidar_backend` launch argument.
-The launch defaults to rmagine **Embree** (CPU); `lidar_backend:=optix`
-requires an NVIDIA GPU with a driver and CUDA/OptiX runtime compatible with
-the workspace's rmagine build, `lidar_backend:=vulkan` uses rmagine's Vulkan
-backend, and `lidar_backend:=gpu` uses Gazebo's own `gpu_lidar`. The RealSense
-cameras and the Gazebo GUI use Ogre2 and need a working GPU/EGL setup
-regardless of the lidar backend.
+The launch defaults to rmagine **Embree** (CPU, no dedicated GPU required).
+Optional GPU backends: `lidar_backend:=optix` requires an NVIDIA GPU with a
+driver and CUDA/OptiX runtime compatible with the workspace's rmagine build,
+`lidar_backend:=vulkan` uses rmagine's Vulkan backend, and
+`lidar_backend:=gpu` uses Gazebo's own `gpu_lidar`. The RealSense cameras and
+the Gazebo GUI use Ogre2 and need working OpenGL/EGL; Mesa software rendering
+is sufficient when no dedicated GPU is available.
 
 The following packages must also be present in the workspace:
 
@@ -71,10 +72,10 @@ source install/setup.bash
 ros2 launch acorn_maize_racer_gazebo acorn_race_track.launch.py
 ```
 
-Select a different Ouster backend with `lidar_backend:=optix`,
-`lidar_backend:=vulkan`, or `lidar_backend:=gpu`. The default is
-`lidar_backend:=embree`. On ROS 2 Humble the launch automatically starts
-`ign gazebo` (Fortress) instead of `gz sim`.
+The default Ouster backend is `lidar_backend:=embree` (CPU). Optional GPU
+backends are `lidar_backend:=optix`, `lidar_backend:=vulkan`, and
+`lidar_backend:=gpu`; none are required for normal use. On ROS 2 Humble the
+launch automatically starts `ign gazebo` (Fortress) instead of `gz sim`.
 
 Important launch arguments (see `--show-args` for the full list):
 
@@ -491,10 +492,12 @@ ros2 launch acorn_maize_racer_gazebo acorn_race_track.launch.py \
   backends the upstream `gpu_lidar` (and its nested Sensors plugin) is removed
   from the spawned robot SDF; for `lidar_backend:=gpu` the rmagine custom
   sensors are removed instead and the nested Sensors plugin is stripped.
-- Rmagine OptiX is GPU-based and requires an NVIDIA GPU with CUDA/OptiX support.
-  Embree is the CPU default and requires `libomp-dev`/TBB. Vulkan requires a
-  Vulkan-capable GPU and driver. `lidar_backend:=gpu` uses Gazebo's Ogre2
-  renderer and needs the same GPU/EGL setup as the cameras and GUI.
+- Embree is the CPU default and requires no dedicated GPU (`libomp-dev`/TBB
+  only). Rmagine OptiX is optional and requires an NVIDIA GPU with CUDA/OptiX
+  support. Vulkan is optional and requires a Vulkan-capable GPU and driver.
+  `lidar_backend:=gpu` uses Gazebo's Ogre2 renderer; a hardware GPU is optional
+  because Mesa software OpenGL/EGL is sufficient for the default cameras and
+  GUI (though slower).
 - Human actors are visual-only and do not collide with the robot. Their
   transparent humanoid proxy primitives are what the rmagine lidar sees; the
   animated actor itself is not a regular visual mesh in the rmagine map. The
@@ -507,7 +510,8 @@ ros2 launch acorn_maize_racer_gazebo acorn_race_track.launch.py \
 
 The race-track package is validated with Dockerized `colcon build` and pytest
 on all three distributions, including headless simulation tests and real GUI
-launches (Gazebo GUI + RViz2 on an X11 display with GPU OpenGL):
+launches (Gazebo GUI + RViz2 on an X11 display with OpenGL; no dedicated GPU
+is required):
 
 | ROS 2 distribution | Gazebo | CLI | Validation |
 |---|---|---|---|
