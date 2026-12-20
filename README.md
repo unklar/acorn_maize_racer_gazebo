@@ -127,6 +127,7 @@ Important launch arguments (see `--show-args` for the full list):
 | `wheel_radius`, `axis_length` | `0.13`, `0.35` | Simulated wheel geometry used by the driver (m) |
 | `gear_ratio` | `43.0` | Motor gear ratio (kept for launch compatibility) |
 | `turning_adaptation` | `0.94` | Simulated skid-steer turning adaptation |
+| `max_speed` | `3.0` | Maximum linear speed clamp (m/s) |
 | `driver_rate`, `driver_timeout` | `50.0`, `0.1` | Drive loop rate and command timeout |
 | `gui`, `rviz` | `true`, `true` | Start the Gazebo GUI and RViz |
 | `rviz_profile` | `perf` | `perf` (light point-cloud view) or `full` (includes camera images) |
@@ -166,10 +167,10 @@ Teleop:
 ros2 run teleop_twist_keyboard teleop_twist_keyboard
 ```
 
-Simple example forward-looking freespace racer (separate package):
+Reference template racer (starter package):
 
 ```bash
-ros2 launch acorn_racer_template freespace_racer.launch.py
+ros2 launch acorn_racer_template racer.launch.py
 ```
 
 ## Race evaluation
@@ -177,20 +178,24 @@ ros2 launch acorn_racer_template freespace_racer.launch.py
 The generated race world loads the `acorn_race_evaluator` Gazebo world plugin.
 It starts timing on the first `/cmd_vel` message, tracks progress along the
 generated track centerline, and writes a JSON report when the robot finishes
-the track or reaches the settable time limit (default 180 s):
+the track or reaches the settable time limit (default 180 s). See the workspace
+root `README.md` for the full competition rules, hidden parameter ranges, and
+scoring handbook.
 
 ```bash
-ros2 launch acorn_maize_racer_gazebo acorn_race_eval.launch.py
+ros2 launch acorn_maize_racer_gazebo acorn_race_eval.launch.py \
+  racer_package:=acorn_racer_<team_name>
 ```
 
-This launches the race simulation and starts
-`acorn_racer_template/freespace_racer.py` after a 5 s startup delay. After the
+The evaluation launch starts the race simulation and includes the racer
+package's `launch/racer.launch.py` after a 5 s startup delay. After the
 evaluation report is written, the launch automatically shuts down the racer,
 all ROS nodes, and Gazebo. Useful launch arguments:
 
 | Argument | Default | Description |
 |---|---|---|
-| `start_delay` | `5.0` | Delay before starting the template racer (s) |
+| `racer_package` | `acorn_racer_template` | Team package containing `launch/racer.launch.py` |
+| `start_delay` | `5.0` | Delay before starting the racer (s) |
 | `time_limit` | `180.0` | Race time limit after the first `/cmd_vel` (s) |
 | `report_file` | `/tmp/acorn_race_evaluation.json` | JSON report output path |
 
@@ -200,9 +205,19 @@ When using `acorn_race_track.launch.py` directly, pass
 The report contains:
 
 - `elapsed_time`, `time_limit`, `finished`, `end_reason`
-- `progress_m`, `progress_percent`, `track_length`
-- `maize_touched`, `maize_damaged`, and their plant name lists
-- `other_objects_touched` plus the unique object name list
+- `progress_m`, `track_length`
+- `maize_touched`, `maize_damaged`, `undamaged_maize_touches`
+- `other_objects_touched`, `penalty`, `score`
+- plant/object name lists
+
+Scoring uses absolute progress in meters, floored at zero:
+
+```text
+penalty = 1 * (maize_touched - maize_damaged)
+        + 5 * maize_damaged
+        + 5 * other_objects_touched
+score = max(0, progress_m - penalty)
+```
 
 Maize touch counting uses the stem/footprint contact region; leaf-only visual
 contact is ignored. A plant counts as damaged when its stem is flattened

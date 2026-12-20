@@ -558,8 +558,15 @@ class RaceEvaluator
     const double progress =
         std::clamp(this->maxProgress, 0.0,
                    this->trackLength > 0.0 ? this->trackLength : 0.0);
-    const double percent =
-        this->trackLength > 0.0 ? 100.0 * progress / this->trackLength : 0.0;
+    const size_t touchedMaize = this->touchedPlants.size();
+    const size_t damagedMaize = this->damagedPlants.size();
+    const size_t undamagedMaize =
+        touchedMaize > damagedMaize ? touchedMaize - damagedMaize : 0;
+    const double penalty =
+        1.0 * static_cast<double>(undamagedMaize) +
+        5.0 * static_cast<double>(damagedMaize) +
+        5.0 * static_cast<double>(this->touchedObjects.size());
+    const double score = std::max(0.0, progress - penalty);
 
     const std::string tempReport = this->reportFile + ".tmp";
     std::ofstream out(tempReport);
@@ -575,11 +582,13 @@ class RaceEvaluator
       out << "  \"time_limit\": " << this->timeLimit << ",\n";
       out << "  \"track_length\": " << this->trackLength << ",\n";
       out << "  \"progress_m\": " << progress << ",\n";
-      out << "  \"progress_percent\": " << percent << ",\n";
-      out << "  \"maize_touched\": " << this->touchedPlants.size() << ",\n";
-      out << "  \"maize_damaged\": " << this->damagedPlants.size() << ",\n";
+      out << "  \"maize_touched\": " << touchedMaize << ",\n";
+      out << "  \"maize_damaged\": " << damagedMaize << ",\n";
+      out << "  \"undamaged_maize_touches\": " << undamagedMaize << ",\n";
       out << "  \"other_objects_touched\": "
           << this->touchedObjects.size() << ",\n";
+      out << "  \"penalty\": " << penalty << ",\n";
+      out << "  \"score\": " << score << ",\n";
       out << "  \"touched_maize_plants\": ";
       WriteJsonArray(out, this->touchedPlants);
       out << ",\n  \"damaged_maize_plants\": ";
@@ -608,11 +617,11 @@ class RaceEvaluator
     ACORN_GZ_MSG << std::fixed << std::setprecision(2)
           << "RaceEvaluator finished (" << _reason << "): elapsed="
           << _elapsed << " s, progress=" << progress << " / "
-          << this->trackLength << " m (" << percent << "%), maize_touched="
-          << this->touchedPlants.size() << ", maize_damaged="
-          << this->damagedPlants.size() << ", other_objects_touched="
-          << this->touchedObjects.size() << ", report=" << this->reportFile
-          << std::endl;
+          << this->trackLength << " m, score=" << score
+          << ", penalty=" << penalty << ", maize_touched=" << touchedMaize
+          << ", maize_damaged=" << damagedMaize
+          << ", other_objects_touched=" << this->touchedObjects.size()
+          << ", report=" << this->reportFile << std::endl;
   }
 
   private: gz::sim::Entity world{gz::sim::kNullEntity};

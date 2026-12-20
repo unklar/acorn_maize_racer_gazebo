@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cfloat>
@@ -25,6 +26,7 @@ public:
   {
     const double rate = this->declare_parameter("rate", 25.0);
     timeout_ = this->declare_parameter("timeout", 0.5);
+    max_speed_ = this->declare_parameter("max_speed", 3.0);
     axis_length_ = this->declare_parameter("axis_length", 0.4);
     wheel_radius_ = this->declare_parameter("wheel_radius", 0.15);
     // Kept for launch-argument compatibility. Wheel commands and odometry are
@@ -43,6 +45,9 @@ public:
 
     if (rate <= 0.0) {
       throw std::invalid_argument("rate must be positive");
+    }
+    if (max_speed_ <= 0.0) {
+      throw std::invalid_argument("max_speed must be positive");
     }
     if (wheel_radius_ <= 0.0) {
       throw std::invalid_argument("wheel_radius must be positive");
@@ -111,7 +116,7 @@ private:
   void cmdCallback(const geometry_msgs::msg::Twist::ConstSharedPtr & msg)
   {
     // Convert body velocity m/s + rad/s directly to wheel joint rad/s.
-    const double linear = msg->linear.x;
+    const double linear = std::clamp(msg->linear.x, -max_speed_, max_speed_);
     const double angular = msg->angular.z;
     left_wheel_velocity_ = linear * wheel_scale_ - angular * turn_scale_;
     right_wheel_velocity_ = linear * wheel_scale_ + angular * turn_scale_;
@@ -313,6 +318,7 @@ private:
   geometry_msgs::msg::TransformStamped odom_tf_;
 
   double timeout_{0.5};
+  double max_speed_{3.0};
   double axis_length_{0.4};
   double wheel_radius_{0.15};
   double turning_adaptation_{0.95};

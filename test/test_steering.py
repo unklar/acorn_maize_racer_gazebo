@@ -33,6 +33,8 @@ class SteeringCalibrationTest(unittest.TestCase):
         values = tuple(float(_launch_arg(text, name)) for name in (
             "wheel_radius", "axis_length", "turning_adaptation"))
         self.assertEqual(values, (0.13, 0.35, 0.94))
+        self.assertAlmostEqual(
+            float(_launch_arg(text, "max_speed")), 3.0, places=6)
 
     def test_package_owns_drive_node_without_removed_dependencies(self):
         launch_text = LAUNCH_FILE.read_text(encoding="utf-8")
