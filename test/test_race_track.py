@@ -252,8 +252,8 @@ class RaceTrackGeneratorTest(unittest.TestCase):
 class RaceTrackCurveTest(unittest.TestCase):
     def test_curve_count_and_angle_are_configurable(self):
         for length, count, angle, clearance in (
-                (600.0, 64, 75.0, 9.0),
-                (1000.0, 64, 75.0, 9.0),
+                (600.0, 64, 70.0, 9.0),
+                (1000.0, 64, 70.0, 9.0),
                 (600.0, 2, 5.0, 9.0)):
             with self.subTest(length=length, count=count, angle=angle):
                 track = rtg.RaceTrack.generate(
@@ -274,16 +274,47 @@ class RaceTrackCurveTest(unittest.TestCase):
                 self.assertGreater(
                     max(abs(h) for h in headings), 0.97 * limit)
                 signs = [
-                    1 if h > math.radians(2.0) else -1
-                    for h in headings if abs(h) > math.radians(2.0)]
+                    1 if h > 0 else -1
+                    for h in headings
+                    if abs(h) > max(math.radians(0.25), 0.15 * limit)]
                 transitions = sum(
                     a != b for a, b in zip(signs, signs[1:]))
                 self.assertEqual(transitions, count - 1)
 
+    def test_tracks_mix_large_and_small_curves(self):
+        track = rtg.RaceTrack.generate(
+            1000.0, 64, 70.0, 1.0, 0.5, 10.0,
+            random.Random(20261220 + 17), min_clearance=8.5)
+        self.assertEqual(track.curve_count, 64)
+        self.assertAlmostEqual(track.curve_angle_deg, 70.0, places=6)
+        limit = math.radians(70.0)
+        headings = [
+            track.pose(1000.0 * i / 4000.0)["heading"]
+            for i in range(1, 4000)]
+        threshold = max(math.radians(0.25), 0.15 * limit)
+        peaks = []
+        current = []
+        for heading in headings:
+            if abs(heading) > threshold:
+                current.append(abs(heading))
+            elif current:
+                peaks.append(max(current))
+                current = []
+        if current:
+            peaks.append(max(current))
+        large = [p for p in peaks if p >= 0.75 * limit]
+        small = [p for p in peaks if p <= 0.65 * limit]
+        self.assertTrue(large)
+        self.assertTrue(small)
+        other = rtg.RaceTrack.generate(
+            1000.0, 64, 70.0, 1.0, 0.5, 10.0,
+            random.Random(20261221 + 17), min_clearance=8.5)
+        self.assertNotAlmostEqual(track.xy(500.0)[0], other.xy(500.0)[0])
+
     def test_overlapping_request_is_reduced_until_separated(self):
         track = rtg.RaceTrack.generate(
-            120.0, 24, 85.0, 1.0, 0.5, 10.0,
-            random.Random(7), min_clearance=14.0)
+            600.0, 64, 85.0, 1.0, 0.5, 10.0,
+            random.Random(2), min_clearance=14.0)
         self.assertLess(track.curve_angle_deg, 85.0)
         self.assertGreaterEqual(
             track.minimum_self_clearance(25.0), 14.0)

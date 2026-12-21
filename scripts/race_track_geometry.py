@@ -1,4 +1,5 @@
 """Geometry and mesh helpers for the procedural open race-track world."""
+import bisect
 import math
 import os
 import xml.etree.ElementTree as ET
@@ -20,19 +21,53 @@ FONT = {
 }
 
 
+def _random_lobe_shape(curve_count, rng):
+    """Return normalized widths, amplitudes and alternating signs per bend."""
+    classes = [1 if rng.random() < 0.45 else 0 for _ in range(curve_count)]
+    if curve_count >= 2:
+        # Guarantee a mix of large sweeping and smaller tight curves.
+        classes[0] = 1
+        classes[1] = 0
+        rng.shuffle(classes)
+    weights = []
+    amplitudes = []
+    for large in classes:
+        if large:
+            weights.append(rng.uniform(1.25, 1.8))
+            amplitudes.append(rng.uniform(0.8, 1.0))
+        else:
+            weights.append(rng.uniform(0.6, 1.0))
+            amplitudes.append(rng.uniform(0.22, 0.5))
+    total_weight = sum(weights) or 1.0
+    widths = [w / total_weight for w in weights]
+    peak = max(amplitudes) or 1.0
+    amplitudes = [a / peak for a in amplitudes]
+    mirror = rng.choice((-1.0, 1.0))
+    signs = [mirror * ((-1.0) ** i) for i in range(curve_count)]
+    return widths, amplitudes, signs
+
+
 def _sample_main_curve(length, curve_count, curve_angle_deg, step,
-                       warp_amp, warp_phase, mirror):
-    """Integrate a smooth alternating heading wave along the track length."""
+                       widths, amplitudes, signs):
+    """Integrate random alternating curve lobes along the track length."""
     count = max(24, int(round(length / max(0.2, step))) + 1)
     ds = length / (count - 1)
     angle = math.radians(curve_angle_deg)
+    edges = [0.0]
+    for width in widths:
+        edges.append(edges[-1] + width * length)
 
     def heading(s):
-        phase = math.pi * curve_count * s / length
-        phase += warp_amp * (
-            math.sin(2.0 * math.pi * s / length + warp_phase)
-            - math.sin(warp_phase))
-        return mirror * angle * math.sin(phase)
+        if s <= 0.0 or s >= length:
+            return 0.0
+        index = min(curve_count - 1,
+                    max(0, bisect.bisect_right(edges, s) - 1))
+        width = edges[index + 1] - edges[index]
+        if width <= 1e-12:
+            return 0.0
+        u = max(0.0, min(1.0, (s - edges[index]) / width))
+        return signs[index] * angle * amplitudes[index] * math.sin(
+            math.pi * u)
 
     main = [(0.0, 0.0)]
     x, y = 0.0, 0.0
@@ -88,15 +123,14 @@ class RaceTrack:
         requested_angle = float(curve_angle_deg)
         effective_count = requested_count
         effective_angle = requested_angle
-        warp_amp = rng.uniform(0.0, 0.35)
-        warp_phase = rng.uniform(0.0, 2.0 * math.pi)
-        mirror = rng.choice((-1.0, 1.0))
+        widths, amplitudes, signs = _random_lobe_shape(
+            requested_count, rng)
         separation = max(25.0, 2.0 * float(min_clearance))
 
         while True:
             main = _sample_main_curve(
                 length, effective_count, effective_angle, step,
-                warp_amp, warp_phase, mirror)
+                widths, amplitudes, signs)
             track = cls(
                 main, length, lead_in, run_off, step,
                 curve_count=effective_count,

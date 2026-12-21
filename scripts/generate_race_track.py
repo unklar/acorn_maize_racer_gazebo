@@ -22,7 +22,7 @@ import race_track_border as rtb
 import race_track_geometry as rtg
 from lidar_backend import DEFAULT_LIDAR_BACKEND, LIDAR_BACKENDS, configure_world
 
-VERSION = 10
+VERSION = 11
 SPAWN_DROP = 0.06
 
 

@@ -82,9 +82,10 @@ All simulation parameters live in `config/sim.yaml` (installed as
 terrain, border and scenery settings, robot drive limits, sensor rates,
 lidar map settings, evaluator settings, and GUI/RViz options.
 `track_curve_count` controls the number of alternating bends and
-`track_curve_angle_deg` their peak heading angle; the generator automatically
-reduces the effective angle if needed so non-adjacent track sections keep the
-required clearance.
+`track_curve_angle_deg` the maximum peak heading angle. The generator randomly
+mixes larger sweeping and smaller tight bends; it automatically reduces the
+effective angle if needed so non-adjacent track sections keep the required
+clearance.
 
 The race-track launch accepts only:
 
