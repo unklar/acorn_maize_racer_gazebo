@@ -28,7 +28,7 @@ import race_track_border as rtb
 import race_track_geometry as rtg
 from lidar_backend import DEFAULT_LIDAR_BACKEND, LIDAR_BACKENDS, configure_world
 
-VERSION = 10
+VERSION = 12
 SPAWN_DROP = 0.06
 SHEEP_MODEL = "acorn_sheep"
 SHEEP_HALF_LENGTH = 0.62

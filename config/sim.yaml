@@ -27,19 +27,19 @@ wheel_radius: 0.13
 axis_length: 0.35
 gear_ratio: 43.0
 turning_adaptation: 0.94
-max_speed: 3.0
+max_speed: 3.0             # command clamp: +-3.0 m/s
 driver_rate: 50.0
 driver_timeout: 0.1
 
 # --- Evaluation ---
 start_delay: 5.0
-eval_time_limit: 180.0
+eval_time_limit: 180.0     # scored runs: 180 s simulated time
 eval_report: /tmp/acorn_race_evaluation.json
 
 # --- Race track / terrain / border / scenery ---
 seed: 42
-track_length: 500.0
-track_width: 1.0
+track_length: 500.0        # practice default 500 m; hidden runs 600-1000 m
+track_width: 1.0           # hidden runs 0.8-1.8 m
 # Curves: on average track_curve_density curves per 100 m, each turning by
 # track_curve_angle_min..max degrees (max 180 = hairpin) on a radius of
 # track_curve_radius_min..max metres.  Parts of the track never overlap.
@@ -52,13 +52,13 @@ track_resolution: 1.0
 track_lead_in: 0.5
 track_run_off: 10.0
 spawn_back: 0.5
-terrain_amplitude: 5.0
+terrain_amplitude: 5.0     # height variation; hidden runs 0-5 m
 terrain_wavelength: 70.0
 terrain_roughness: 3
 terrain_resolution: 2.0
 ground_texture: grass
 ground_texture_scale: 4.0
-border_rows: 2
+border_rows: 2             # hidden runs 1-2 maize rows per side
 border_spacing: 1.0
 border_offset: 1.15
 border_row_spacing: 0.85
@@ -78,7 +78,7 @@ num_hay_bales: 32
 num_flags: 24
 num_pavilions: 2
 num_spectators: 16
-num_dynamic_spectators: 2
+num_dynamic_spectators: 2  # hidden runs include 1-3 moving spectators
 # Sheep wait hidden in the maize and cross the track in front of the robot:
 # a sheep reaches the track center when the robot is about
 # sheep_trigger_distance metres away, stands there for sheep_block_time
