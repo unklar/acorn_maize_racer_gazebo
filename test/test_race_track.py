@@ -252,8 +252,8 @@ class RaceTrackGeneratorTest(unittest.TestCase):
 class RaceTrackCurveTest(unittest.TestCase):
     def test_curve_count_and_angle_are_configurable(self):
         for length, count, angle, clearance in (
-                (600.0, 24, 60.0, 9.0),
-                (1000.0, 24, 60.0, 9.0),
+                (600.0, 64, 75.0, 9.0),
+                (1000.0, 64, 75.0, 9.0),
                 (600.0, 2, 5.0, 9.0)):
             with self.subTest(length=length, count=count, angle=angle):
                 track = rtg.RaceTrack.generate(

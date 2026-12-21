@@ -40,8 +40,8 @@ eval_report: /tmp/acorn_race_evaluation.json
 seed: 42
 track_length: 500.0        # practice default 500 m; hidden runs 600-1000 m
 track_width: 1.0           # hidden runs 0.8-1.8 m
-track_curve_count: 8       # alternating bends; hidden runs 2-24
-track_curve_angle_deg: 25.0  # peak heading angle per bend; hidden runs 5-60 deg
+track_curve_count: 12      # alternating bends; hidden runs 2-64
+track_curve_angle_deg: 35.0  # peak heading angle per bend; hidden runs 5-75 deg
 track_resolution: 1.0
 track_lead_in: 0.5
 track_run_off: 10.0
