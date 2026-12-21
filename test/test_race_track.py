@@ -3,6 +3,7 @@
 import json
 import math
 from pathlib import Path
+import random
 import shutil
 import subprocess
 import sys
@@ -12,6 +13,8 @@ import xml.etree.ElementTree as ET
 
 REPO = Path(__file__).resolve().parents[1]
 GENERATOR = REPO / "scripts" / "generate_race_track.py"
+sys.path.insert(0, str(REPO / "scripts"))
+import race_track_geometry as rtg
 
 
 def run_generator(cache_dir, layout_out, regenerate, extra=None):
@@ -25,7 +28,8 @@ def run_generator(cache_dir, layout_out, regenerate, extra=None):
         "--seed", "123",
         "--track-length", "120",
         "--track-width", "4.2",
-        "--track-curve-amplitude", "25",
+        "--track-curve-count", "4",
+        "--track-curve-angle-deg", "40",
         "--terrain-amplitude", "2.0",
         "--terrain-wavelength", "40",
         "--terrain-resolution", "4.0",
@@ -181,7 +185,7 @@ class RaceTrackGeneratorTest(unittest.TestCase):
         data = run_generator(
             self.tmp / "cache_short", layout_path, True,
             ["--track-length", "80", "--track-width", "6.5",
-             "--track-curve-amplitude", "45"])
+             "--track-curve-count", "3", "--track-curve-angle-deg", "45"])
         layout = json.loads(layout_path.read_text(encoding="utf-8"))
         self.assertEqual(layout["track_width"], 6.5)
         self.assertEqual(data["track_width"], 6.5)
@@ -230,6 +234,60 @@ class RaceTrackGeneratorTest(unittest.TestCase):
         self.assertFalse(any(
             p.get("name") == "acorn::RaceMaizeBorder"
             for p in world.findall(".//plugin")))
+
+    def test_curve_settings_are_written_to_manifest_and_layout(self):
+        layout_path = self.tmp / "layout_curves.json"
+        data = run_generator(
+            self.tmp / "cache_curves", layout_path, True,
+            ["--track-length", "180", "--track-width", "1.0",
+             "--border-rows", "1", "--track-curve-count", "12",
+             "--track-curve-angle-deg", "35"])
+        layout = json.loads(layout_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["track_curve_count"], 12)
+        self.assertAlmostEqual(data["track_curve_angle_deg"], 35.0, places=3)
+        self.assertEqual(layout["track_curve_count"], 12)
+        self.assertAlmostEqual(layout["track_curve_angle_deg"], 35.0, places=3)
+
+
+class RaceTrackCurveTest(unittest.TestCase):
+    def test_curve_count_and_angle_are_configurable(self):
+        for length, count, angle, clearance in (
+                (600.0, 24, 60.0, 9.0),
+                (1000.0, 24, 60.0, 9.0),
+                (600.0, 2, 5.0, 9.0)):
+            with self.subTest(length=length, count=count, angle=angle):
+                track = rtg.RaceTrack.generate(
+                    length, count, angle, 1.0, 0.5, 10.0,
+                    random.Random(123 + count), min_clearance=clearance)
+                self.assertEqual(track.curve_count, count)
+                self.assertAlmostEqual(
+                    track.curve_angle_deg, angle, places=6)
+                self.assertGreaterEqual(
+                    track.minimum_self_clearance(25.0), clearance)
+
+                headings = [
+                    track.pose(length * i / 1000.0)["heading"]
+                    for i in range(1, 1000)]
+                limit = math.radians(angle)
+                self.assertLessEqual(
+                    max(abs(h) for h in headings), limit + 1e-6)
+                self.assertGreater(
+                    max(abs(h) for h in headings), 0.97 * limit)
+                signs = [
+                    1 if h > math.radians(2.0) else -1
+                    for h in headings if abs(h) > math.radians(2.0)]
+                transitions = sum(
+                    a != b for a, b in zip(signs, signs[1:]))
+                self.assertEqual(transitions, count - 1)
+
+    def test_overlapping_request_is_reduced_until_separated(self):
+        track = rtg.RaceTrack.generate(
+            120.0, 24, 85.0, 1.0, 0.5, 10.0,
+            random.Random(7), min_clearance=14.0)
+        self.assertLess(track.curve_angle_deg, 85.0)
+        self.assertGreaterEqual(
+            track.minimum_self_clearance(25.0), 14.0)
+        self.assertGreaterEqual(track.curve_count, 1)
 
 
 if __name__ == "__main__":

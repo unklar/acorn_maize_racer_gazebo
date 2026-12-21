@@ -81,6 +81,10 @@ All simulation parameters live in `config/sim.yaml` (installed as
 `share/acorn_maize_racer_gazebo/config/sim.yaml`). This includes track,
 terrain, border and scenery settings, robot drive limits, sensor rates,
 lidar map settings, evaluator settings, and GUI/RViz options.
+`track_curve_count` controls the number of alternating bends and
+`track_curve_angle_deg` their peak heading angle; the generator automatically
+reduces the effective angle if needed so non-adjacent track sections keep the
+required clearance.
 
 The race-track launch accepts only:
 
@@ -103,7 +107,7 @@ Example with a custom config (RViz enabled, shorter/flatter track):
 ```bash
 cp src/acorn_maize_racer_gazebo/config/sim.yaml ~/sim_example.yaml
 # Set rviz: true, track_length: 120, track_width: 4.0,
-# track_curve_amplitude: 25, terrain_amplitude: 0.0,
+# track_curve_count: 4, track_curve_angle_deg: 30, terrain_amplitude: 0.0,
 # border_physics_mode: visual, and adjust scenery counts as desired.
 ros2 launch acorn_maize_racer_gazebo acorn_race_track.launch.py \
   sim_config:=$HOME/sim_example.yaml

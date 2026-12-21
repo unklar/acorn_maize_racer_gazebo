@@ -20,77 +20,53 @@ FONT = {
 }
 
 
-def _sample_main_curve(length, amplitude, harmonics, step, rng):
-    coeffs = []
-    for k in range(1, max(1, harmonics) + 1):
-        coeffs.append(
-            rng.uniform(0.35, 1.0) * rng.choice((-1.0, 1.0)) / (k ** 0.7))
-    dense_n = 4001
-    ts = [i / (dense_n - 1) for i in range(dense_n)]
-    raw_y = [sum(c * math.sin(k * math.pi * t)
-                 for k, c in enumerate(coeffs, start=1)) for t in ts]
-    max_abs = max(abs(v) for v in raw_y) or 1.0
-    ys = [v / max_abs * amplitude for v in raw_y]
-
-    def length_for(span):
-        dt = 1.0 / (dense_n - 1)
-        return sum(math.hypot(span * dt, ys[i] - ys[i - 1])
-                   for i in range(1, dense_n))
-
-    lo, hi = 0.05, max(10.0, length * 4.0)
-    for _ in range(80):
-        mid = 0.5 * (lo + hi)
-        if length_for(mid) < length:
-            lo = mid
-        else:
-            hi = mid
-    span = 0.5 * (lo + hi)
-    dense = [(span * ts[i], ys[i]) for i in range(dense_n)]
-    cumulative = [0.0]
-    for i in range(1, dense_n):
-        cumulative.append(cumulative[-1] + math.hypot(
-            dense[i][0] - dense[i - 1][0],
-            dense[i][1] - dense[i - 1][1]))
-    scale = length / cumulative[-1] if cumulative[-1] > 0 else 1.0
-    dense = [(x * scale, y * scale) for x, y in dense]
-    cumulative = [c * scale for c in cumulative]
-
+def _sample_main_curve(length, curve_count, curve_angle_deg, step,
+                       warp_amp, warp_phase, mirror):
+    """Integrate a smooth alternating heading wave along the track length."""
     count = max(24, int(round(length / max(0.2, step))) + 1)
-    main = []
-    j = 0
-    for i in range(count):
-        target = length * i / (count - 1)
-        while j + 1 < dense_n and cumulative[j + 1] < target:
-            j += 1
-        if j + 1 >= dense_n:
-            main.append(dense[-1])
-            continue
-        seg = cumulative[j + 1] - cumulative[j]
-        u = (target - cumulative[j]) / seg if seg > 1e-12 else 0.0
-        main.append((dense[j][0] + (dense[j + 1][0] - dense[j][0]) * u,
-                     dense[j][1] + (dense[j + 1][1] - dense[j][1]) * u))
-    dx, dy = main[1][0] - main[0][0], main[1][1] - main[0][1]
-    angle = math.atan2(dy, dx)
-    c, s = math.cos(-angle), math.sin(-angle)
-    ox, oy = main[0]
-    return [(c * (x - ox) - s * (y - oy),
-             s * (x - ox) + c * (y - oy)) for x, y in main]
+    ds = length / (count - 1)
+    angle = math.radians(curve_angle_deg)
+
+    def heading(s):
+        phase = math.pi * curve_count * s / length
+        phase += warp_amp * (
+            math.sin(2.0 * math.pi * s / length + warp_phase)
+            - math.sin(warp_phase))
+        return mirror * angle * math.sin(phase)
+
+    main = [(0.0, 0.0)]
+    x, y = 0.0, 0.0
+    for i in range(1, count):
+        mid = (i - 0.5) * ds
+        psi = heading(mid)
+        x += math.cos(psi) * ds
+        y += math.sin(psi) * ds
+        main.append((x, y))
+    return main
 
 
 class RaceTrack:
-    def __init__(self, main, length, lead_in, run_off, step):
+    def __init__(self, main, length, lead_in, run_off, step,
+                 curve_count=1, curve_angle_deg=0.0,
+                 requested_curve_count=None,
+                 requested_curve_angle_deg=None,
+                 start_heading=0.0, end_heading=0.0):
         self.main = main
         self.length = length
         self.lead_in = lead_in
         self.run_off = run_off
         self.step = max(0.2, step)
         self.main_step = length / max(1, len(main) - 1)
-        t0 = (main[1][0] - main[0][0], main[1][1] - main[0][1])
-        l0 = math.hypot(*t0) or 1.0
-        self.t0 = (t0[0] / l0, t0[1] / l0)
-        te = (main[-1][0] - main[-2][0], main[-1][1] - main[-2][1])
-        le = math.hypot(*te) or 1.0
-        self.te = (te[0] / le, te[1] / le)
+        self.curve_count = int(curve_count)
+        self.curve_angle_deg = float(curve_angle_deg)
+        self.requested_curve_count = int(
+            curve_count if requested_curve_count is None
+            else requested_curve_count)
+        self.requested_curve_angle_deg = float(
+            curve_angle_deg if requested_curve_angle_deg is None
+            else requested_curve_angle_deg)
+        self.t0 = (math.cos(start_heading), math.sin(start_heading))
+        self.te = (math.cos(end_heading), math.sin(end_heading))
         total = length + lead_in + run_off
         n = max(2, int(round(total / self.step)) + 1)
         values = {round(-lead_in + total * i / (n - 1), 6) for i in range(n)}
@@ -99,11 +75,64 @@ class RaceTrack:
         self.s_values = sorted(values)
 
     @classmethod
-    def generate(cls, length, amplitude, harmonics, step, lead_in, run_off, rng):
-        # Keep short test tracks from folding back on themselves.
-        amplitude = min(amplitude, max(6.0, 0.16 * length))
-        main = _sample_main_curve(length, amplitude, harmonics, step, rng)
-        return cls(main, length, lead_in, run_off, step)
+    def generate(cls, length, curve_count, curve_angle_deg, step,
+                 lead_in, run_off, rng, min_clearance=0.0):
+        if length <= 0.0:
+            raise ValueError("length must be positive")
+        if int(curve_count) < 1:
+            raise ValueError("curve_count must be at least 1")
+        if not math.isfinite(curve_angle_deg) or not 0.0 <= curve_angle_deg < 89.0:
+            raise ValueError("curve_angle_deg must be in [0, 89)")
+
+        requested_count = int(curve_count)
+        requested_angle = float(curve_angle_deg)
+        effective_count = requested_count
+        effective_angle = requested_angle
+        warp_amp = rng.uniform(0.0, 0.35)
+        warp_phase = rng.uniform(0.0, 2.0 * math.pi)
+        mirror = rng.choice((-1.0, 1.0))
+        separation = max(25.0, 2.0 * float(min_clearance))
+
+        while True:
+            main = _sample_main_curve(
+                length, effective_count, effective_angle, step,
+                warp_amp, warp_phase, mirror)
+            track = cls(
+                main, length, lead_in, run_off, step,
+                curve_count=effective_count,
+                curve_angle_deg=effective_angle,
+                requested_curve_count=requested_count,
+                requested_curve_angle_deg=requested_angle)
+            if min_clearance <= 0.0 or \
+                    track.minimum_self_clearance(separation) >= min_clearance:
+                return track
+            if effective_angle > 1.0:
+                effective_angle = max(0.0, effective_angle * 0.85 - 0.5)
+            elif effective_count > 1:
+                effective_count -= 1
+            else:
+                effective_angle = 0.0
+                return track
+
+    def minimum_self_clearance(self, min_separation=25.0):
+        """Minimum distance between non-adjacent centerline sections."""
+        stride = max(1, int(round(1.0 / max(self.step, 1e-6))))
+        points = self.main[::stride]
+        step = self.main_step * stride
+        if len(points) < 2:
+            return float("inf")
+        sep_index = max(1, int(math.ceil(min_separation / step)))
+        best_sq = float("inf")
+        n = len(points)
+        for i in range(n):
+            xi, yi = points[i]
+            for j in range(i + sep_index, n):
+                dx = points[j][0] - xi
+                dy = points[j][1] - yi
+                d2 = dx * dx + dy * dy
+                if d2 < best_sq:
+                    best_sq = d2
+        return math.sqrt(best_sq) if best_sq < float("inf") else float("inf")
 
     def xy(self, s):
         if s < 0.0:

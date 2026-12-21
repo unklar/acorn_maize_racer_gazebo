@@ -222,7 +222,8 @@ class SteeringSimTest(unittest.TestCase):
         self._check_turns("acorn_race_track.launch.py", [
             "race_cache_dir:=" + str(self.tmp / "race"),
             "track_length:=80", "track_width:=1.0",
-            "track_curve_amplitude:=25", "track_lead_in:=0.5",
+            "track_curve_count:=4", "track_curve_angle_deg:=40",
+            "track_lead_in:=0.5",
             "spawn_back:=0.5", "terrain_amplitude:=5.0",
             "terrain_wavelength:=70.0", "terrain_resolution:=2.0",
             "border_rows:=1", "border_spacing:=5.0",

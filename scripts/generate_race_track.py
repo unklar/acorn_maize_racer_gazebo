@@ -22,7 +22,7 @@ import race_track_border as rtb
 import race_track_geometry as rtg
 from lidar_backend import DEFAULT_LIDAR_BACKEND, LIDAR_BACKENDS, configure_world
 
-VERSION = 9
+VERSION = 10
 SPAWN_DROP = 0.06
 
 
@@ -35,8 +35,8 @@ def parse_args():
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--track-length", type=float, default=500.0)
     p.add_argument("--track-width", type=float, default=5.0)
-    p.add_argument("--track-curve-amplitude", type=float, default=45.0)
-    p.add_argument("--track-curve-harmonics", type=int, default=4)
+    p.add_argument("--track-curve-count", type=int, default=8)
+    p.add_argument("--track-curve-angle-deg", type=float, default=25.0)
     p.add_argument("--track-resolution", type=float, default=1.0)
     p.add_argument("--track-lead-in", type=float, default=5.0)
     p.add_argument("--track-run-off", type=float, default=10.0)
@@ -489,16 +489,21 @@ def main():
 
     os.makedirs(field_dir, exist_ok=True)
     track_rng = random.Random(seed + 17)
+    rows = max(0, int(args.border_rows))
+    min_clearance = (
+        args.track_width + 2.0 * args.border_offset
+        + 2.0 * max(0, rows - 1) * args.border_row_spacing + 4.0)
     track = rtg.RaceTrack.generate(
-        args.track_length, args.track_curve_amplitude, args.track_curve_harmonics,
-        args.track_resolution, args.track_lead_in, args.track_run_off, track_rng)
+        args.track_length, args.track_curve_count,
+        args.track_curve_angle_deg, args.track_resolution,
+        args.track_lead_in, args.track_run_off, track_rng,
+        min_clearance=min_clearance)
     height = make_height(args, seed)
     points = track.scenery_points()
     min_x = min(p[0] for p in points)
     max_x = max(p[0] for p in points)
     min_y = min(p[1] for p in points)
     max_y = max(p[1] for p in points)
-    rows = max(0, int(args.border_rows))
     margin = max(42.0, args.track_width * 0.5 + args.border_offset +
                  rows * args.border_row_spacing + 32.0)
     terrain_bounds = (min_x - margin, max_x + margin,
@@ -552,6 +557,10 @@ def main():
         "frame": "world",
         "track_length": track.length,
         "track_width": args.track_width,
+        "track_curve_count": track.curve_count,
+        "track_curve_angle_deg": track.curve_angle_deg,
+        "requested_track_curve_count": track.requested_curve_count,
+        "requested_track_curve_angle_deg": track.requested_curve_angle_deg,
         "start_pose": {"x": start["x"], "y": start["y"], "z": start_z,
                        "yaw": start["heading"]},
         "finish_pose": {"x": finish["x"], "y": finish["y"], "z": finish_z,
@@ -580,6 +589,10 @@ def main():
         "seed": seed,
         "track_length": track.length,
         "track_width": args.track_width,
+        "track_curve_count": track.curve_count,
+        "track_curve_angle_deg": track.curve_angle_deg,
+        "requested_track_curve_count": track.requested_curve_count,
+        "requested_track_curve_angle_deg": track.requested_curve_angle_deg,
         "spawn_x": spawn["x"], "spawn_y": spawn["y"],
         "spawn_z": spawn_z, "spawn_yaw": spawn["heading"],
         "finish_x": finish["x"], "finish_y": finish["y"],
