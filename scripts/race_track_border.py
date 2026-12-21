@@ -183,7 +183,11 @@ def add_maize_border(world, field_dir, track, args, height, seed):
                     f"model://{variant['name']}/meshes/plant.obj")
                 records.append((x, y, z, yaw, variant["height"], vname))
                 plant_count += 1
-                s += spacing
+                # Keep the spacing along the row itself: rows on the inside
+                # of a curve are shorter than the centerline, outside rows
+                # longer.
+                stretch = 1.0 - track.curvature(s) * side * offset
+                s += spacing / max(0.35, stretch)
 
     if physics:
         wall = Mesh()

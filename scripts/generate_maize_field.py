@@ -683,25 +683,33 @@ def add_actor_proxy_plugin(world, proxies):
 
 
 def add_actor(world, name, variant, anim, scale, waypoints, proxies=None,
-              extra_animations=(), model_prefix="acorn_human"):
+              extra_animations=(), model_prefix="acorn_human",
+              add_proxy=True):
+    """Add an animated actor.
+
+    The model is ``{model_prefix}_{variant}`` (or just ``model_prefix`` for
+    an empty variant).  With ``add_proxy`` a humanoid lidar proxy is added.
+    """
     actor = ET.SubElement(world, "actor", {"name": name})
     _, x, y, z, yaw = waypoints[0]
-    proxy_name = name + "_lidar"
-    add_actor_lidar_proxy(world, proxy_name, (x, y, z, yaw), scale, anim)
-    if proxies is not None and anim == "walk":
-        proxies.append((name, proxy_name))
+    model = f"{model_prefix}_{variant}" if variant else model_prefix
+    if add_proxy:
+        proxy_name = name + "_lidar"
+        add_actor_lidar_proxy(world, proxy_name, (x, y, z, yaw), scale, anim)
+        if proxies is not None and anim == "walk":
+            proxies.append((name, proxy_name))
     # Gazebo composes the actor <pose> with the trajectory waypoint pose.
     # Keep the actor origin at zero and put the absolute pose in the
     # trajectory so the rendered actor and its lidar proxy agree.
     ET.SubElement(actor, "pose").text = "0 0 0 0 0 0"
     skin = ET.SubElement(actor, "skin")
     ET.SubElement(skin, "filename").text = (
-        f"model://{model_prefix}_{variant}/meshes/{anim}.dae")
+        f"model://{model}/meshes/{anim}.dae")
     ET.SubElement(skin, "scale").text = f"{scale:.3f}"
     for animation_name in (anim,) + tuple(extra_animations):
         animation = ET.SubElement(actor, "animation", {"name": animation_name})
         ET.SubElement(animation, "filename").text = (
-            f"model://{model_prefix}_{variant}/meshes/{animation_name}.dae")
+            f"model://{model}/meshes/{animation_name}.dae")
         ET.SubElement(animation, "scale").text = f"{scale:.3f}"
         ET.SubElement(animation, "interpolate_x").text = "true"
     script = ET.SubElement(actor, "script")

@@ -20,61 +20,213 @@ FONT = {
 }
 
 
-def _sample_main_curve(length, amplitude, harmonics, step, rng):
-    coeffs = []
-    for k in range(1, max(1, harmonics) + 1):
-        coeffs.append(
-            rng.uniform(0.35, 1.0) * rng.choice((-1.0, 1.0)) / (k ** 0.7))
-    dense_n = 4001
-    ts = [i / (dense_n - 1) for i in range(dense_n)]
-    raw_y = [sum(c * math.sin(k * math.pi * t)
-                 for k, c in enumerate(coeffs, start=1)) for t in ts]
-    max_abs = max(abs(v) for v in raw_y) or 1.0
-    ys = [v / max_abs * amplitude for v in raw_y]
+MAIN_STEP = 0.2            # internal centerline sampling (m)
+START_STRAIGHT = 12.0      # straight after the start line (m)
+FINISH_STRAIGHT = 12.0     # straight before the finish line (m)
+GATE_KEEP_OUT = 18.0       # other track parts stay this far from start/finish
+MAX_ATTEMPTS = 60
 
-    def length_for(span):
-        dt = 1.0 / (dense_n - 1)
-        return sum(math.hypot(span * dt, ys[i] - ys[i - 1])
-                   for i in range(1, dense_n))
 
-    lo, hi = 0.05, max(10.0, length * 4.0)
-    for _ in range(80):
-        mid = 0.5 * (lo + hi)
-        if length_for(mid) < length:
-            lo = mid
-        else:
-            hi = mid
-    span = 0.5 * (lo + hi)
-    dense = [(span * ts[i], ys[i]) for i in range(dense_n)]
-    cumulative = [0.0]
-    for i in range(1, dense_n):
-        cumulative.append(cumulative[-1] + math.hypot(
-            dense[i][0] - dense[i - 1][0],
-            dense[i][1] - dense[i - 1][1]))
-    scale = length / cumulative[-1] if cumulative[-1] > 0 else 1.0
-    dense = [(x * scale, y * scale) for x, y in dense]
-    cumulative = [c * scale for c in cumulative]
+class CurveSpec:
+    """Curve parameters of the race track, see ``sim.yaml``.
 
-    count = max(24, int(round(length / max(0.2, step))) + 1)
-    main = []
+    ``density`` is the mean number of curves per 100 m; every curve turns by
+    an angle drawn from [angle_min, angle_max] (degrees) on a radius drawn
+    from [radius_min, radius_max] (m), joined by straights.
+    """
+
+    def __init__(self, density=3.0, angle_min=20.0, angle_max=90.0,
+                 radius_min=8.0, radius_max=30.0):
+        self.density = max(0.0, float(density))
+        a0, a1 = sorted((float(angle_min), float(angle_max)))
+        self.angle_min = math.radians(max(1.0, min(180.0, a0)))
+        self.angle_max = math.radians(max(1.0, min(180.0, a1)))
+        r0, r1 = sorted((float(radius_min), float(radius_max)))
+        self.radius_min = max(1.0, r0)
+        self.radius_max = max(self.radius_min, r1)
+
+
+class _Grid:
+    """Spatial hash of sampled centerline points for overlap checks."""
+
+    def __init__(self, cell):
+        self.cell = max(1.0, cell)
+        self.cells = {}
+
+    def _key(self, x, y):
+        return (int(math.floor(x / self.cell)), int(math.floor(y / self.cell)))
+
+    def add(self, s, x, y):
+        self.cells.setdefault(self._key(x, y), []).append((s, x, y))
+
+    def conflicts(self, s, x, y, min_dist, min_ds):
+        kx, ky = self._key(x, y)
+        reach = int(math.ceil(min_dist / self.cell))
+        d2 = min_dist * min_dist
+        for ix in range(kx - reach, kx + reach + 1):
+            for iy in range(ky - reach, ky + reach + 1):
+                for ps, px, py in self.cells.get((ix, iy), ()):
+                    if abs(s - ps) > min_ds and \
+                            (px - x) ** 2 + (py - y) ** 2 < d2:
+                        return True
+        return False
+
+
+def _piece_points(state, kind, value, radius, sign, step):
+    """Sample a straight (value=length) or arc (value=angle) piece."""
+    x, y, h, s = state
+    pts = []
+    if kind == "straight":
+        n = max(1, int(math.ceil(value / step)))
+        for i in range(1, n + 1):
+            d = value * i / n
+            pts.append((s + d, x + math.cos(h) * d, y + math.sin(h) * d, h))
+    else:
+        arc = radius * value
+        n = max(1, int(math.ceil(arc / step)))
+        cx = x - sign * math.sin(h) * radius
+        cy = y + sign * math.cos(h) * radius
+        for i in range(1, n + 1):
+            a = value * i / n
+            hh = h + sign * a
+            pts.append((s + arc * i / n,
+                        cx + sign * math.sin(hh) * radius,
+                        cy - sign * math.cos(hh) * radius, hh))
+    return pts
+
+
+def _sample_curvy_track(length, spec, separation, rng):
+    """Build a non-overlapping centerline from straights and circular arcs.
+
+    The curve sequence is random; each piece is checked against everything
+    placed so far so that two parts of the track (and their maize borders)
+    never come closer than ``separation``.  Returns points spaced MAIN_STEP
+    apart, starting at the origin heading along +x.
+    """
+    separation = max(2.0, separation)
+    # Pairs closer than this along the track are neighbours, not overlaps.
+    min_ds = max(3.0 * separation, 0.5 * math.pi * separation + separation)
+    r_min = spec.radius_min
+    r_max = spec.radius_max
+    mean_arc = 0.5 * (r_min + r_max) * 0.5 * (spec.angle_min + spec.angle_max)
+    if spec.density > 1e-6:
+        mean_straight = max(1.0, 100.0 / spec.density - mean_arc)
+    else:
+        mean_straight = length
+    # Allow the heading to wander, but not to spiral around.
+    heading_limit = max(math.radians(100.0),
+                        0.5 * spec.angle_max + math.radians(60.0))
+    end_s = length - FINISH_STRAIGHT
+
+    def gate_clear(ds, dist):
+        # The track may not come back to the start/finish area; points that
+        # simply lead away from it (dist close to ds) are fine.
+        return ds < min_ds or dist >= min(GATE_KEEP_OUT, 0.8 * ds)
+
+    def far_from_start(s, x, y):
+        return gate_clear(s, math.hypot(x, y))
+
+    for attempt in range(MAX_ATTEMPTS):
+        grid = _Grid(separation)
+        pts = [(0.0, 0.0, 0.0, 0.0)]
+        grid.add(0.0, 0.0, 0.0)
+        # Lead-in behind the start line belongs to the track as well.
+        for i in range(1, 11):
+            grid.add(-i, -float(i), 0.0)
+        ok = True
+
+        def try_add(piece):
+            for s, x, y, _ in piece:
+                if s > end_s:
+                    break
+                if grid.conflicts(s, x, y, separation, min_ds) or \
+                        not far_from_start(s, x, y):
+                    return False
+            for s, x, y, h in piece:
+                pts.append((s, x, y, h))
+                grid.add(s, x, y)
+            return True
+
+        first = _piece_points((0.0, 0.0, 0.0, 0.0), "straight",
+                              START_STRAIGHT, 0.0, 1.0, MAIN_STEP)
+        try_add(first)
+        while ok and pts[-1][0] < end_s:
+            state = (pts[-1][1], pts[-1][2], pts[-1][3], pts[-1][0])
+            heading = pts[-1][3]
+            straight = mean_straight * rng.uniform(0.3, 1.7)
+            if spec.density <= 1e-6:
+                straight = end_s - state[3] + 1.0
+            if not try_add(_piece_points(state, "straight", straight,
+                                         0.0, 1.0, MAIN_STEP)):
+                if spec.density <= 1e-6:
+                    ok = False
+                    continue
+                # No room straight ahead: curve away right here.
+            if pts[-1][0] >= end_s or spec.density <= 1e-6:
+                continue
+            state = (pts[-1][1], pts[-1][2], pts[-1][3], pts[-1][0])
+            heading = pts[-1][3]
+            placed = False
+            for _ in range(16):
+                angle = rng.uniform(spec.angle_min, spec.angle_max)
+                radius = rng.uniform(r_min, r_max)
+                toward = -1.0 if heading > 0.0 else 1.0
+                bias = 0.5 + 0.45 * min(1.0, abs(heading) / heading_limit)
+                sign = toward if rng.random() < bias else -toward
+                for candidate in (sign, -sign):
+                    if abs(heading + candidate * angle) > heading_limit:
+                        continue
+                    piece = _piece_points(state, "arc", angle, radius,
+                                          candidate, MAIN_STEP)
+                    if try_add(piece):
+                        placed = True
+                        break
+                if placed:
+                    break
+            if not placed:
+                ok = False
+        if not ok:
+            continue
+        # Cut at the end of the curvy part and add the finish straight.
+        while len(pts) > 1 and pts[-1][0] > end_s:
+            pts.pop()
+        state = (pts[-1][1], pts[-1][2], pts[-1][3], pts[-1][0])
+        tail = _piece_points(state, "straight", length - state[3],
+                             0.0, 1.0, MAIN_STEP)
+        run_off = _piece_points((tail[-1][1], tail[-1][2], tail[-1][3],
+                                 tail[-1][0]), "straight", 12.0,
+                                0.0, 1.0, MAIN_STEP)
+        if not all(not grid.conflicts(s, x, y, separation, min_ds)
+                   and far_from_start(s, x, y) for s, x, y, _ in tail + run_off):
+            continue
+        pts.extend(tail)
+        fx, fy = pts[-1][1], pts[-1][2]
+        if not all(gate_clear(length - s, math.hypot(x - fx, y - fy))
+                   for s, x, y, _ in pts):
+            continue
+        return _resample(pts, length), attempt
+    raise RuntimeError(
+        "could not generate a non-overlapping race track with these curve "
+        "settings; lower track_curve_density/track_curve_angle_max or "
+        "track_curve_radius_max")
+
+
+def _resample(pts, length):
+    count = max(24, int(round(length / MAIN_STEP)) + 1)
+    out = []
     j = 0
     for i in range(count):
         target = length * i / (count - 1)
-        while j + 1 < dense_n and cumulative[j + 1] < target:
+        while j + 1 < len(pts) and pts[j + 1][0] < target:
             j += 1
-        if j + 1 >= dense_n:
-            main.append(dense[-1])
+        if j + 1 >= len(pts):
+            out.append((pts[-1][1], pts[-1][2]))
             continue
-        seg = cumulative[j + 1] - cumulative[j]
-        u = (target - cumulative[j]) / seg if seg > 1e-12 else 0.0
-        main.append((dense[j][0] + (dense[j + 1][0] - dense[j][0]) * u,
-                     dense[j][1] + (dense[j + 1][1] - dense[j][1]) * u))
-    dx, dy = main[1][0] - main[0][0], main[1][1] - main[0][1]
-    angle = math.atan2(dy, dx)
-    c, s = math.cos(-angle), math.sin(-angle)
-    ox, oy = main[0]
-    return [(c * (x - ox) - s * (y - oy),
-             s * (x - ox) + c * (y - oy)) for x, y in main]
+        a, b = pts[j], pts[j + 1]
+        seg = b[0] - a[0]
+        u = (target - a[0]) / seg if seg > 1e-12 else 0.0
+        out.append((a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u))
+    return out
 
 
 class RaceTrack:
@@ -97,13 +249,46 @@ class RaceTrack:
         values.add(0.0)
         values.add(round(length, 6))
         self.s_values = sorted(values)
+        self.attempts = 0
 
     @classmethod
-    def generate(cls, length, amplitude, harmonics, step, lead_in, run_off, rng):
-        # Keep short test tracks from folding back on themselves.
-        amplitude = min(amplitude, max(6.0, 0.16 * length))
-        main = _sample_main_curve(length, amplitude, harmonics, step, rng)
-        return cls(main, length, lead_in, run_off, step)
+    def generate(cls, length, spec, separation, step, lead_in, run_off, rng):
+        main, attempts = _sample_curvy_track(length, spec, separation, rng)
+        track = cls(main, length, lead_in, run_off, step)
+        track.attempts = attempts
+        return track
+
+    def curvature(self, s):
+        """Signed curvature (1/m, positive = left turn) at arc length s."""
+        if s <= 0.0 or s >= self.length:
+            return 0.0
+        eps = 0.6
+        h0 = self.pose(max(0.0, s - eps))["heading"]
+        h1 = self.pose(min(self.length, s + eps))["heading"]
+        dh = math.atan2(math.sin(h1 - h0), math.cos(h1 - h0))
+        return dh / (min(self.length, s + eps) - max(0.0, s - eps))
+
+    def turn_stats(self, threshold=0.01):
+        """Return (curve count, max turn angle deg, min radius m)."""
+        curves, current, max_turn, min_radius = 0, 0.0, 0.0, float("inf")
+        s = 0.0
+        while s <= self.length:
+            k = self.curvature(s)
+            if abs(k) > threshold:
+                if current * k < 0.0:
+                    # S-bend: a new curve starts without a straight between.
+                    max_turn = max(max_turn, abs(math.degrees(current)))
+                    current = 0.0
+                if current == 0.0:
+                    curves += 1
+                current += k * 0.5
+                min_radius = min(min_radius, 1.0 / abs(k))
+            elif current != 0.0:
+                max_turn = max(max_turn, abs(math.degrees(current)))
+                current = 0.0
+            s += 0.5
+        max_turn = max(max_turn, abs(math.degrees(current)))
+        return curves, max_turn, min_radius
 
     def xy(self, s):
         if s < 0.0:

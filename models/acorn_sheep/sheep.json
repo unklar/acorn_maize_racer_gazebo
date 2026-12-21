@@ -1,0 +1,12 @@
+{
+  "origin_z": 0.461,
+  "walk_cycle_time": 5.7917,
+  "walk_cycle_distance": 0.5814,
+  "length": 1.25,
+  "width": 0.55,
+  "height": 0.8,
+  "animations": [
+    "walk",
+    "stand"
+  ]
+}

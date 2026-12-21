@@ -6,6 +6,12 @@ length in metres between them (default 500 m).  The course runs over rolling
 grass terrain with no dirt ribbon or curbs, plus start/finish gantries,
 checkered start/finish lines, maize borders, hay bales, flags, trees, rocks,
 bushes, grass, spectators and event pavilions.
+
+The centerline is a random sequence of straights and circular curves; the
+curve settings range from a few gentle bends to dense hairpins.  Parts of the
+track never come closer than their maize borders allow.  Sheep wait hidden
+in the maize and cross the track in front of the robot (see
+``acorn::SheepCrossing``).
 """
 import argparse
 import hashlib
@@ -22,8 +28,11 @@ import race_track_border as rtb
 import race_track_geometry as rtg
 from lidar_backend import DEFAULT_LIDAR_BACKEND, LIDAR_BACKENDS, configure_world
 
-VERSION = 9
+VERSION = 10
 SPAWN_DROP = 0.06
+SHEEP_MODEL = "acorn_sheep"
+SHEEP_HALF_LENGTH = 0.62
+SHEEP_HALF_WIDTH = 0.27
 
 
 def bool_arg(value):
@@ -35,8 +44,16 @@ def parse_args():
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--track-length", type=float, default=500.0)
     p.add_argument("--track-width", type=float, default=5.0)
-    p.add_argument("--track-curve-amplitude", type=float, default=45.0)
-    p.add_argument("--track-curve-harmonics", type=int, default=4)
+    p.add_argument("--track-curve-density", type=float, default=3.0,
+                   help="Mean number of curves per 100 m")
+    p.add_argument("--track-curve-angle-min", type=float, default=20.0,
+                   help="Smallest turn angle of a curve (deg)")
+    p.add_argument("--track-curve-angle-max", type=float, default=90.0,
+                   help="Largest turn angle of a curve (deg, up to 180)")
+    p.add_argument("--track-curve-radius-min", type=float, default=8.0,
+                   help="Smallest curve radius (m)")
+    p.add_argument("--track-curve-radius-max", type=float, default=30.0,
+                   help="Largest curve radius (m)")
     p.add_argument("--track-resolution", type=float, default=1.0)
     p.add_argument("--track-lead-in", type=float, default=5.0)
     p.add_argument("--track-run-off", type=float, default=10.0)
@@ -69,6 +86,18 @@ def parse_args():
     p.add_argument("--num-pavilions", type=int, default=2)
     p.add_argument("--num-spectators", type=int, default=16)
     p.add_argument("--num-dynamic-spectators", type=int, default=2)
+    p.add_argument("--num-sheep", type=int, default=1,
+                   help="Sheep that cross the track in front of the robot")
+    p.add_argument("--sheep-min-distance", type=float, default=100.0,
+                   help="Sheep cross the track only after this distance (m)")
+    p.add_argument("--sheep-trigger-distance", type=float, default=6.0,
+                   help="Robot distance when a sheep reaches the track center (m)")
+    p.add_argument("--sheep-block-time", type=float, default=5.0,
+                   help="Time a sheep stands on the track (s)")
+    p.add_argument("--sheep-speed", type=float, default=0.9,
+                   help="Sheep walking speed (m/s)")
+    p.add_argument("--sheep-penalty", type=float, default=25.0,
+                   help="Score penalty for touching a sheep")
     p.add_argument("--num-trees", type=int, default=45)
     p.add_argument("--num-bushes", type=int, default=50)
     p.add_argument("--num-rocks", type=int, default=25)
@@ -111,6 +140,32 @@ def make_height(args, seed):
             wl *= 0.5
         return total
     return height
+
+
+def border_outer(args):
+    """Distance from the centerline to the outside of the maize border."""
+    rows = max(0, int(args.border_rows))
+    if rows <= 0:
+        return args.track_width * 0.5 + 1.0
+    return (args.track_width * 0.5 + args.border_offset +
+            (rows - 1) * args.border_row_spacing + 0.15)
+
+
+def progress_corridor(args):
+    """Robot positions within this distance of the centerline count as on
+    the track (between the outer maize rows)."""
+    return border_outer(args) + 0.35
+
+
+def curve_spec(args):
+    spec = rtg.CurveSpec(args.track_curve_density, args.track_curve_angle_min,
+                         args.track_curve_angle_max,
+                         args.track_curve_radius_min,
+                         args.track_curve_radius_max)
+    # The inner border rows need room inside the tightest curve.
+    spec.radius_min = max(spec.radius_min, border_outer(args) + 1.0)
+    spec.radius_max = max(spec.radius_max, spec.radius_min)
+    return spec
 
 
 class TrackDistance:
@@ -191,6 +246,7 @@ def add_flags(world, field_dir, track, args, height, rng):
         gm.add_flag(world, i, x, y, height(x, y),
                     rng.uniform(0.0, 2.0 * math.pi),
                     rng.choice(gm.FLAG_COLORS))
+        args.roadside_s.append(s)
 
 
 def add_hay_bales(world, field_dir, track, args, height):
@@ -216,6 +272,7 @@ def add_hay_bales(world, field_dir, track, args, height):
         ET.SubElement(inc, "pose").text = (
             f"{x:.4f} {y:.4f} {height(x, y) + 0.01:.4f} "
             f"0 0 {state['heading']:.5f}")
+        args.roadside_s.append(s)
         placed += 1
     return placed
 
@@ -284,6 +341,107 @@ def add_spectators(world, track, args, height, rng):
         gm.add_actor(world, f"walker_out_{i:02d}", rng.choice(gm.HUMAN_VARIANTS),
                      "walk", scale, wps, proxies=proxies)
     return proxies
+
+
+def load_sheep_meta(package_share):
+    path = os.path.join(package_share, "models", SHEEP_MODEL, "sheep.json")
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def add_sheep_lidar_proxy(world, name, pose):
+    """Invisible primitives that show the sheep in the rmagine lidar map.
+
+    The origin matches the actor origin (Hips joint); x points forward.
+    """
+    x, y, z, yaw = pose
+    model = ET.SubElement(world, "model", {"name": name})
+    ET.SubElement(model, "static").text = "true"
+    ET.SubElement(model, "pose").text = (
+        f"{x:.4f} {y:.4f} {z:.4f} 0 0 {yaw:.5f}")
+    link = ET.SubElement(model, "link", {"name": "link"})
+    gm._proxy_box(link, "body", (0.0, 0.0, 0.11), (1.0, 0.52, 0.46))
+    gm._proxy_sphere(link, "head", (0.60, 0.0, 0.20), 0.13)
+    for fx in (-0.30, 0.30):
+        for side in (-0.12, 0.12):
+            gm._proxy_box(link, f"leg_{fx:+.2f}_{side:+.2f}",
+                          (fx, side, -0.27), (0.07, 0.07, 0.34))
+
+
+def sheep_positions(track, args, rng):
+    """Arc lengths where sheep cross, at least sheep_min_distance in."""
+    count = max(0, int(args.num_sheep))
+    lo = max(0.0, args.sheep_min_distance)
+    hi = track.length - 25.0
+    if count <= 0 or hi <= lo:
+        return []
+    width = (hi - lo) / count
+    clear = [s for s in args.roadside_s]
+    positions = []
+    for i in range(count):
+        for _ in range(50):
+            s = lo + width * (i + rng.uniform(0.1, 0.9))
+            if all(abs(s - c) > 2.0 for c in clear):
+                break
+        positions.append(s)
+    return positions
+
+
+def add_sheep(world, track, args, height, rng, proxies, meta):
+    """Sheep hidden in the maize that cross the track (see SheepCrossing)."""
+    origin_z = float(meta["origin_z"])
+    hidden = border_outer(args) + 0.9
+    sheep = []
+    for i, s in enumerate(sheep_positions(track, args, rng)):
+        side = rng.choice((-1.0, 1.0))
+        state = track.pose(s)
+        path = []
+        n = max(2, int(math.ceil(2.0 * hidden / 0.25)) + 1)
+        for k in range(n):
+            lat = side * hidden * (1.0 - 2.0 * k / (n - 1))
+            x = state["x"] + state["nx"] * lat
+            y = state["y"] + state["ny"] * lat
+            path.append((x, y, height(x, y) + origin_z))
+        x0, y0, z0 = path[0]
+        yaw = math.atan2(path[1][1] - y0, path[1][0] - x0)
+        name = f"sheep_{i:02d}"
+        gm.add_actor(world, name, "", "stand", 1.0,
+                     [(0.0, x0, y0, z0, yaw), (45.0, x0, y0, z0, yaw)],
+                     extra_animations=("walk",), model_prefix=SHEEP_MODEL,
+                     add_proxy=False)
+        proxy = name + "_lidar"
+        add_sheep_lidar_proxy(world, proxy, (x0, y0, z0, yaw))
+        proxies.append((name, proxy))
+        sheep.append({"name": name, "s": s, "stop": hidden, "path": path,
+                      "side": side})
+    return sheep
+
+
+def add_sheep_plugin(world, field_dir, args, sheep, meta):
+    if not sheep:
+        return
+    plugin = ET.SubElement(world, "plugin", {
+        "filename": "libacorn_sheep_crossing.so",
+        "name": "acorn::SheepCrossing"})
+    ET.SubElement(plugin, "centerline_file").text = os.path.abspath(
+        os.path.join(field_dir, "track_centerline.txt"))
+    ET.SubElement(plugin, "robot_model").text = "acorn"
+    ET.SubElement(plugin, "robot_link").text = "base_footprint"
+    ET.SubElement(plugin, "progress_corridor").text = (
+        f"{progress_corridor(args):.4f}")
+    for item in sheep:
+        elem = ET.SubElement(plugin, "sheep", {
+            "actor": item["name"],
+            "s": f"{item['s']:.4f}",
+            "stop": f"{item['stop']:.4f}",
+            "speed": f"{max(0.1, args.sheep_speed):.4f}",
+            "trigger_distance": f"{args.sheep_trigger_distance:.4f}",
+            "block_time": f"{max(0.0, args.sheep_block_time):.4f}",
+            "walk_cycle_time": f"{float(meta['walk_cycle_time']):.4f}",
+            "walk_cycle_distance": f"{float(meta['walk_cycle_distance']):.4f}",
+        })
+        ET.SubElement(elem, "path").text = " ".join(
+            f"{x:.4f} {y:.4f} {z:.4f}" for x, y, z in item["path"])
 
 
 def scatter_props(world, track, args, height, rng, terrain_bounds, pavilions):
@@ -417,7 +575,13 @@ def write_eval_objects(world, path, args):
                 pose = _parse_pose(waypoint_pose.text)
                 x, y = pose[0], pose[1]
                 follow = f"{name}_lidar"
-                f.write(f"circle {name} {follow} {x:.5f} {y:.5f} 0.28000\n")
+                if name.startswith("sheep_"):
+                    f.write(f"mbox {name} {follow} {x:.5f} {y:.5f} "
+                            f"{pose[5]:.5f} {SHEEP_HALF_LENGTH:.5f} "
+                            f"{SHEEP_HALF_WIDTH:.5f}\n")
+                else:
+                    f.write(f"circle {name} {follow} {x:.5f} {y:.5f} "
+                            "0.28000\n")
 
 
 def add_eval_plugin(world, field_dir, track, args):
@@ -436,6 +600,9 @@ def add_eval_plugin(world, field_dir, track, args):
     ET.SubElement(plugin, "track_length").text = f"{track.length:.5f}"
     ET.SubElement(plugin, "time_limit").text = "180.0"
     ET.SubElement(plugin, "report_file").text = "/tmp/acorn_race_evaluation.json"
+    ET.SubElement(plugin, "progress_corridor").text = (
+        f"{progress_corridor(args):.4f}")
+    ET.SubElement(plugin, "sheep_penalty").text = f"{args.sheep_penalty:.4f}"
 
 
 def main():
@@ -487,11 +654,18 @@ def main():
         print(json.dumps(summary))
         return
 
-    os.makedirs(field_dir, exist_ok=True)
     track_rng = random.Random(seed + 17)
-    track = rtg.RaceTrack.generate(
-        args.track_length, args.track_curve_amplitude, args.track_curve_harmonics,
-        args.track_resolution, args.track_lead_in, args.track_run_off, track_rng)
+    separation = 2.0 * border_outer(args) + 1.5
+    try:
+        track = rtg.RaceTrack.generate(
+            args.track_length, curve_spec(args), separation,
+            args.track_resolution, args.track_lead_in, args.track_run_off,
+            track_rng)
+    except RuntimeError as exc:
+        sys.stderr.write(f"race track generation failed: {exc}\n")
+        sys.exit(2)
+    os.makedirs(field_dir, exist_ok=True)
+    args.roadside_s = []
     height = make_height(args, seed)
     points = track.scenery_points()
     min_x = min(p[0] for p in points)
@@ -530,6 +704,9 @@ def main():
     hay_bales = add_hay_bales(world, field_dir, track, args, height)
     pavilions = add_pavilions(world, field_dir, track, args, height, scenery_rng)
     proxies = add_spectators(world, track, args, height, scenery_rng)
+    sheep_meta = load_sheep_meta(package_share)
+    sheep = add_sheep(world, track, args, height, random.Random(seed + 4242),
+                      proxies, sheep_meta)
     scenery_counts = scatter_props(
         world, track, args, height, scenery_rng, terrain_bounds,
         [(px, py) for px, py in pavilions])
@@ -537,6 +714,8 @@ def main():
     write_centerline(os.path.join(field_dir, "track_centerline.txt"), track)
     write_eval_objects(world, os.path.join(field_dir, "race_objects.txt"), args)
     add_eval_plugin(world, field_dir, track, args)
+    add_sheep_plugin(world, field_dir, args, sheep, sheep_meta)
+    curves, max_turn, min_radius = track.turn_stats()
 
     spawn_s = -min(track.lead_in - 0.1, max(0.0, args.spawn_back))
     spawn = track.pose(spawn_s)
@@ -586,6 +765,11 @@ def main():
         "finish_z": finish_z, "finish_yaw": finish["heading"],
         "plants": plants, "hay_bales": hay_bales,
         "scenery": scenery_counts,
+        "curves": curves,
+        "max_turn_deg": round(max_turn, 1),
+        "min_radius": round(min_radius, 2) if curves else None,
+        "sheep": [{"name": item["name"], "s": round(item["s"], 2)}
+                  for item in sheep],
     }
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)

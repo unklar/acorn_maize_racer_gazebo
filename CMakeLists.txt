@@ -74,6 +74,17 @@ target_compile_definitions(acorn_race_evaluator PRIVATE
   ACORN_GZ_IGNITION_ERA=${ACORN_GZ_IGNITION_ERA}
 )
 
+# Sheep that walk onto the track in front of the robot.
+add_library(acorn_sheep_crossing SHARED src/sheep_crossing.cc)
+target_compile_features(acorn_sheep_crossing PRIVATE cxx_std_17)
+target_link_libraries(acorn_sheep_crossing
+  ${ACORN_GZ_SIM_TARGET}
+  ${ACORN_GZ_PLUGIN_TARGET}
+)
+target_compile_definitions(acorn_sheep_crossing PRIVATE
+  ACORN_GZ_IGNITION_ERA=${ACORN_GZ_IGNITION_ERA}
+)
+
 # Differential-drive motion, wheel command timeout, and wheel odometry.
 add_executable(acorn_drive_node src/acorn_drive_node.cpp)
 target_compile_features(acorn_drive_node PRIVATE cxx_std_17)
@@ -87,7 +98,7 @@ target_link_libraries(acorn_drive_node
 )
 
 install(TARGETS acorn_actor_proxy acorn_race_maize_border
-  acorn_race_evaluator acorn_drive_node
+  acorn_race_evaluator acorn_sheep_crossing acorn_drive_node
   LIBRARY DESTINATION lib/${PROJECT_NAME}
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )

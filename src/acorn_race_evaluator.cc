@@ -32,6 +32,7 @@
 #include <gz/transport/Node.hh>
 
 #include "gz_compat.hpp"
+#include "track_progress.hh"
 
 namespace acorn
 {
@@ -39,21 +40,19 @@ namespace acorn
 ///
 /// Timing starts on the first /cmd_vel message (bridged to Gazebo transport).
 /// The plugin tracks progress along the generated centerline, stem contacts
-/// and fully flattened maize plants, and unique contacts with other objects.
-/// A JSON report is written to the configured file when the robot finishes or
-/// reaches the time limit.
+/// and fully flattened maize plants, and unique contacts with other objects
+/// and with the crossing sheep.  A JSON report is written to the configured
+/// file when the robot finishes or reaches the time limit.
+///
+/// Progress only counts while the robot is inside the track corridor
+/// (<progress_corridor>, distance from the centerline) and is followed along
+/// the centerline, so cutting across the field to another part of a curvy
+/// track gains nothing.
 class RaceEvaluator
   : public gz::sim::System,
     public gz::sim::ISystemConfigure,
     public gz::sim::ISystemPreUpdate
 {
-  private: struct CenterPoint
-  {
-    double s{0.0};
-    double x{0.0};
-    double y{0.0};
-  };
-
   private: struct PlantInfo
   {
     double x{0.0};
@@ -71,6 +70,8 @@ class RaceEvaluator
     std::string name;
     std::string followModel;
     gz::sim::Entity followEntity{gz::sim::kNullEntity};
+    bool followYaw{false};
+    bool sheep{false};
     double x{0.0};
     double y{0.0};
     double yaw{0.0};
@@ -104,6 +105,10 @@ class RaceEvaluator
         this->reportFile = _sdf->Get<std::string>("report_file");
       if (_sdf->HasElement("damage_angle"))
         this->damageAngle = _sdf->Get<double>("damage_angle");
+      if (_sdf->HasElement("progress_corridor"))
+        this->progressCorridor = _sdf->Get<double>("progress_corridor");
+      if (_sdf->HasElement("sheep_penalty"))
+        this->sheepPenalty = _sdf->Get<double>("sheep_penalty");
     }
 
     const std::string envTime = EnvString("ACORN_RACE_TIME_LIMIT");
@@ -135,8 +140,8 @@ class RaceEvaluator
 
     ACORN_GZ_MSG << "RaceEvaluator: ready (time_limit=" << this->timeLimit
           << " s, report=" << this->reportFile
-          << ", centerline=" << this->centerline.size()
-          << " pts, plants=" << this->plants.size()
+          << ", corridor=" << this->progressCorridor
+          << " m, plants=" << this->plants.size()
           << ", objects=" << this->objects.size()
           << ", sensor_config=" << (this->sensorConfigFile.empty()
               ? std::string("default") : this->sensorConfigFile) << ")"
@@ -201,21 +206,11 @@ class RaceEvaluator
 
   private: void LoadCenterline()
   {
-    std::ifstream stream(this->centerlineFile);
-    if (!stream)
+    if (!this->progress.Load(this->centerlineFile))
     {
-      ACORN_GZ_ERR << "RaceEvaluator: cannot open centerline ["
-            << this->centerlineFile << "]" << std::endl;
-      return;
-    }
-    double s = 0.0, x = 0.0, y = 0.0;
-    while (stream >> s >> x >> y)
-      this->centerline.push_back({s, x, y});
-    if (this->centerline.size() < 2)
-    {
-      ACORN_GZ_ERR << "RaceEvaluator: centerline needs at least two points"
+      ACORN_GZ_ERR << "RaceEvaluator: cannot read centerline ["
+            << this->centerlineFile << "] (needs at least two points)"
             << std::endl;
-      this->centerline.clear();
     }
   }
 
@@ -270,12 +265,21 @@ class RaceEvaluator
         iss >> shape.name >> shape.x >> shape.y >> shape.yaw >> shape.a
             >> shape.b;
       }
+      else if (type == "mbox")
+      {
+        // Moving box: follows the position and heading of a model.
+        shape.type = ObjectShape::Type::Box;
+        shape.followYaw = true;
+        iss >> shape.name >> shape.followModel >> shape.x >> shape.y
+            >> shape.yaw >> shape.a >> shape.b;
+      }
       else
       {
         continue;
       }
       if (shape.followModel == "-")
         shape.followModel.clear();
+      shape.sheep = shape.name.rfind("sheep_", 0) == 0;
       this->objects.push_back(std::move(shape));
     }
   }
@@ -368,36 +372,12 @@ class RaceEvaluator
 
   private: void UpdateProgress(double _rx, double _ry)
   {
-    if (this->centerline.size() < 2)
+    if (!this->progress.Update(_rx, _ry, this->progressCorridor))
       return;
-    double bestDist2 = std::numeric_limits<double>::infinity();
-    double bestS = this->centerline.front().s;
-    for (size_t i = 0; i + 1 < this->centerline.size(); ++i)
-    {
-      const auto &a = this->centerline[i];
-      const auto &b = this->centerline[i + 1];
-      const double vx = b.x - a.x;
-      const double vy = b.y - a.y;
-      const double wx = _rx - a.x;
-      const double wy = _ry - a.y;
-      const double len2 = vx * vx + vy * vy;
-      double t = 0.0;
-      if (len2 > 1e-12)
-        t = std::clamp((wx * vx + wy * vy) / len2, 0.0, 1.0);
-      const double px = a.x + t * vx;
-      const double py = a.y + t * vy;
-      const double dx = _rx - px;
-      const double dy = _ry - py;
-      const double dist2 = dx * dx + dy * dy;
-      if (dist2 < bestDist2)
-      {
-        bestDist2 = dist2;
-        bestS = a.s + t * (b.s - a.s);
-      }
-    }
-    if (bestS > this->maxProgress)
-      this->maxProgress = bestS;
-    if (bestS >= this->trackLength)
+    const double s = this->progress.S();
+    if (s > this->maxProgress)
+      this->maxProgress = s;
+    if (s >= this->trackLength)
       this->finished = true;
   }
 
@@ -513,6 +493,8 @@ class RaceEvaluator
           const auto followPose = gz::sim::worldPose(shape.followEntity, _ecm);
           shape.x = followPose.Pos().X();
           shape.y = followPose.Pos().Y();
+          if (shape.followYaw)
+            shape.yaw = followPose.Rot().Yaw();
         }
       }
       const bool touched =
@@ -522,8 +504,12 @@ class RaceEvaluator
       if (touched)
       {
         this->touchedObjectsSet.insert(shape.name);
-        this->touchedObjects.push_back(shape.name);
-        ACORN_GZ_MSG << "RaceEvaluator: touched object " << shape.name
+        if (shape.sheep)
+          this->touchedSheep.push_back(shape.name);
+        else
+          this->touchedObjects.push_back(shape.name);
+        ACORN_GZ_MSG << "RaceEvaluator: touched "
+              << (shape.sheep ? "sheep " : "object ") << shape.name
               << std::endl;
       }
     }
@@ -569,7 +555,8 @@ class RaceEvaluator
     const double penalty =
         1.0 * static_cast<double>(undamagedMaize) +
         5.0 * static_cast<double>(damagedMaize) +
-        5.0 * static_cast<double>(this->touchedObjects.size());
+        5.0 * static_cast<double>(this->touchedObjects.size()) +
+        this->sheepPenalty * static_cast<double>(this->touchedSheep.size());
     const double score = std::max(0.0, progress - penalty);
 
     const std::string tempReport = this->reportFile + ".tmp";
@@ -591,6 +578,8 @@ class RaceEvaluator
       out << "  \"undamaged_maize_touches\": " << undamagedMaize << ",\n";
       out << "  \"other_objects_touched\": "
           << this->touchedObjects.size() << ",\n";
+      out << "  \"sheep_touched\": " << this->touchedSheep.size() << ",\n";
+      out << "  \"sheep_penalty\": " << this->sheepPenalty << ",\n";
       out << "  \"penalty\": " << penalty << ",\n";
       out << "  \"score\": " << score << ",\n";
       out << "  \"sensor_config\": \""
@@ -601,6 +590,8 @@ class RaceEvaluator
       WriteJsonArray(out, this->damagedPlants);
       out << ",\n  \"touched_other_objects\": ";
       WriteJsonArray(out, this->touchedObjects);
+      out << ",\n  \"touched_sheep\": ";
+      WriteJsonArray(out, this->touchedSheep);
       out << "\n}\n";
       out.close();
       if (!out)
@@ -627,6 +618,7 @@ class RaceEvaluator
           << ", penalty=" << penalty << ", maize_touched=" << touchedMaize
           << ", maize_damaged=" << damagedMaize
           << ", other_objects_touched=" << this->touchedObjects.size()
+          << ", sheep_touched=" << this->touchedSheep.size()
           << ", report=" << this->reportFile << std::endl;
   }
 
@@ -643,6 +635,8 @@ class RaceEvaluator
   private: double trackLength{0.0};
   private: double timeLimit{180.0};
   private: double damageAngle{1.40};
+  private: double progressCorridor{5.0};
+  private: double sheepPenalty{25.0};
   private: double startTime{0.0};
   private: double lastEvalTime{0.0};
   private: double lastElapsed{0.0};
@@ -652,12 +646,13 @@ class RaceEvaluator
   private: bool finalized{false};
   private: std::atomic<bool> cmdReceived{false};
   private: std::unique_ptr<gz::transport::Node> gzNode;
-  private: std::vector<CenterPoint> centerline;
+  private: TrackProgress progress;
   private: std::vector<PlantInfo> plants;
   private: std::vector<ObjectShape> objects;
   private: std::vector<std::string> touchedPlants;
   private: std::vector<std::string> damagedPlants;
   private: std::vector<std::string> touchedObjects;
+  private: std::vector<std::string> touchedSheep;
   private: std::unordered_set<std::string> touchedObjectsSet;
 };
 }  // namespace acorn

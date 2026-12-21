@@ -25,7 +25,11 @@ def run_generator(cache_dir, layout_out, regenerate, extra=None):
         "--seed", "123",
         "--track-length", "120",
         "--track-width", "4.2",
-        "--track-curve-amplitude", "25",
+        "--track-curve-density", "4.0",
+        "--track-curve-angle-min", "15",
+        "--track-curve-angle-max", "40",
+        "--track-curve-radius-min", "15",
+        "--track-curve-radius-max", "30",
         "--terrain-amplitude", "2.0",
         "--terrain-wavelength", "40",
         "--terrain-resolution", "4.0",
@@ -131,7 +135,7 @@ class RaceTrackGeneratorTest(unittest.TestCase):
         ]
         self.assertTrue(actor_files)
         self.assertTrue(all(
-            filename.startswith("model://acorn_human_")
+            filename.startswith(("model://acorn_human_", "model://acorn_sheep/"))
             for filename in actor_files))
 
         track_dir = Path(data["track_dir"])
@@ -181,7 +185,7 @@ class RaceTrackGeneratorTest(unittest.TestCase):
         data = run_generator(
             self.tmp / "cache_short", layout_path, True,
             ["--track-length", "80", "--track-width", "6.5",
-             "--track-curve-amplitude", "45"])
+             "--track-curve-density", "2"])
         layout = json.loads(layout_path.read_text(encoding="utf-8"))
         self.assertEqual(layout["track_width"], 6.5)
         self.assertEqual(data["track_width"], 6.5)
@@ -189,6 +193,108 @@ class RaceTrackGeneratorTest(unittest.TestCase):
                           layout["finish_pose"]["y"])
         self.assertGreater(dist, 25.0)
         self.assertGreaterEqual(data["plants"], 0)
+
+    def _centerline(self, data):
+        path = Path(data["track_dir"]) / "track_centerline.txt"
+        return [tuple(map(float, line.split()))
+                for line in path.read_text(encoding="utf-8").splitlines()]
+
+    def _closest_distinct_parts(self, points, min_ds):
+        best = float("inf")
+        for i, (si, xi, yi) in enumerate(points):
+            for sj, xj, yj in points[i + 1:]:
+                if sj - si > min_ds:
+                    best = min(best, math.hypot(xi - xj, yi - yj))
+        return best
+
+    def test_hairpin_track_has_sharp_curves_without_overlap(self):
+        data = run_generator(
+            self.tmp / "cache_hairpin", self.tmp / "layout_hairpin.json", True,
+            ["--track-length", "300", "--track-width", "1.0",
+             "--track-resolution", "2.0",
+             "--track-curve-density", "8", "--track-curve-angle-min", "90",
+             "--track-curve-angle-max", "180", "--track-curve-radius-min", "4",
+             "--track-curve-radius-max", "8", "--border-spacing", "3",
+             "--terrain-resolution", "6.0"])
+        self.assertGreaterEqual(data["curves"], 12)
+        self.assertGreater(data["max_turn_deg"], 150.0)
+        # Radius is raised to keep the inner maize rows clear.
+        outer = 0.5 + 1.15 + 0.85 + 0.15
+        self.assertGreaterEqual(data["min_radius"], outer + 1.0 - 0.3)
+        separation = 2.0 * outer + 1.5
+        closest = self._closest_distinct_parts(
+            self._centerline(data), 3.0 * separation)
+        self.assertGreaterEqual(closest, separation - 0.05)
+
+    def test_gentle_track_has_few_curves(self):
+        data = run_generator(
+            self.tmp / "cache_gentle", self.tmp / "layout_gentle.json", True,
+            ["--track-length", "400", "--track-curve-density", "0.5",
+             "--track-curve-angle-min", "10", "--track-curve-angle-max", "30",
+             "--track-curve-radius-min", "30", "--track-curve-radius-max", "60",
+             "--border-spacing", "4", "--terrain-resolution", "6.0"])
+        self.assertLessEqual(data["curves"], 5)
+        self.assertLess(data["max_turn_deg"], 35.0)
+
+    def test_impossible_curve_settings_fail_cleanly(self):
+        cmd_extra = ["--track-length", "400", "--track-curve-density", "30",
+                     "--track-curve-angle-min", "180",
+                     "--track-curve-angle-max", "180",
+                     "--track-curve-radius-min", "60",
+                     "--track-curve-radius-max", "60"]
+        with self.assertRaises(AssertionError) as ctx:
+            run_generator(self.tmp / "cache_bad", self.tmp / "bad.json", True,
+                          cmd_extra)
+        self.assertIn("non-overlapping", str(ctx.exception))
+
+    def test_sheep_cross_after_min_distance(self):
+        data = run_generator(
+            self.tmp / "cache_sheep", self.tmp / "layout_sheep.json", True,
+            ["--track-length", "200", "--num-sheep", "2",
+             "--sheep-min-distance", "80", "--sheep-trigger-distance", "7",
+             "--sheep-block-time", "4", "--sheep-penalty", "30",
+             "--border-spacing", "4", "--terrain-resolution", "6.0"])
+        self.assertEqual(len(data["sheep"]), 2)
+        for item in data["sheep"]:
+            self.assertGreaterEqual(item["s"], 80.0)
+            self.assertLessEqual(item["s"], 200.0 - 25.0)
+        world = ET.parse(data["world"]).getroot()
+        actors = {a.get("name"): a for a in world.findall(".//actor")}
+        self.assertIn("sheep_00", actors)
+        files = [f.text for f in actors["sheep_00"].findall(".//filename")]
+        self.assertIn("model://acorn_sheep/meshes/stand.dae", files)
+        self.assertIn("model://acorn_sheep/meshes/walk.dae", files)
+        models = {m.get("name") for m in world.findall(".//model")}
+        self.assertIn("sheep_00_lidar", models)
+        plugins = {p.get("name"): p for p in world.findall(".//plugin")}
+        sheep_plugin = plugins["acorn::SheepCrossing"]
+        sheep = sheep_plugin.findall("sheep")
+        self.assertEqual(len(sheep), 2)
+        self.assertEqual(sheep[0].get("trigger_distance"), "7.0000")
+        self.assertEqual(sheep[0].get("block_time"), "4.0000")
+        path = list(map(float, sheep[0].findtext("path").split()))
+        self.assertGreater(len(path) // 3, 10)
+        proxies = [(p.get("actor"), p.get("model"))
+                   for p in plugins["acorn::ActorProxy"].findall("proxy")]
+        self.assertIn(("sheep_00", "sheep_00_lidar"), proxies)
+        evaluator = plugins["acorn::RaceEvaluator"]
+        self.assertEqual(evaluator.findtext("sheep_penalty"), "30.0000")
+        self.assertGreater(float(evaluator.findtext("progress_corridor")), 2.0)
+        objects = Path(evaluator.findtext("objects_file")).read_text(
+            encoding="utf-8").splitlines()
+        self.assertTrue(any(line.startswith("mbox sheep_00 sheep_00_lidar ")
+                            for line in objects))
+
+    def test_no_sheep_when_track_is_shorter_than_min_distance(self):
+        data = run_generator(
+            self.tmp / "cache_nosheep", self.tmp / "layout_nosheep.json", True,
+            ["--track-length", "90", "--num-sheep", "1",
+             "--sheep-min-distance", "100", "--border-spacing", "4",
+             "--terrain-resolution", "6.0"])
+        self.assertEqual(data["sheep"], [])
+        world = ET.parse(data["world"]).getroot()
+        self.assertFalse(any(p.get("name") == "acorn::SheepCrossing"
+                             for p in world.findall(".//plugin")))
 
     def test_stale_race_cache_version_is_regenerated(self):
         cache = self.tmp / "cache_stale"

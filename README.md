@@ -14,6 +14,7 @@ robot-description package. It adds:
   grass hills, a curving course through lidar-visible maize borders with
   reactive stem bending and breaking, start/finish gantries, checkered lines,
   hay bales, flags, spectators, pavilions and scenery
+- animated sheep that cross the track in front of the robot
 - a Gazebo base world with ground collision, physics, sensors and rmagine
   lidar plugins
 - RealSense D435 models and simulated depth cameras
@@ -103,7 +104,7 @@ Example with a custom config (RViz enabled, shorter/flatter track):
 ```bash
 cp src/acorn_maize_racer_gazebo/config/sim.yaml ~/sim_example.yaml
 # Set rviz: true, track_length: 120, track_width: 4.0,
-# track_curve_amplitude: 25, terrain_amplitude: 0.0,
+# track_curve_density: 1.0, terrain_amplitude: 0.0,
 # border_physics_mode: visual, and adjust scenery counts as desired.
 ros2 launch acorn_maize_racer_gazebo acorn_race_track.launch.py \
   sim_config:=$HOME/sim_example.yaml
@@ -133,7 +134,13 @@ ros2 launch acorn_racer_template racer.launch.py
 The generated race world loads the `acorn_race_evaluator` Gazebo world plugin.
 It starts timing on the first `/cmd_vel` message, tracks progress along the
 generated track centerline, and writes a JSON report when the robot finishes
-the track or reaches the settable time limit (default 180 s). See the workspace
+the track or reaches the settable time limit (default 180 s).
+
+Progress is followed along the centerline within a window of ±8 m around the
+last progress, and only while the robot is inside the corridor between the
+outer maize rows. Cutting across the field to a later part of a curvy track
+therefore gains nothing; progress continues once the robot is back on the
+track where it left it. See the workspace
 root `README.md` for the full competition rules, hidden parameter ranges, and
 scoring handbook.
 
@@ -161,8 +168,9 @@ The report contains:
 - `elapsed_time`, `time_limit`, `finished`, `end_reason`
 - `progress_m`, `track_length`
 - `maize_touched`, `maize_damaged`, `undamaged_maize_touches`
-- `other_objects_touched`, `penalty`, `score`, `sensor_config`
-- plant/object name lists
+- `other_objects_touched`, `sheep_touched`, `sheep_penalty`
+- `penalty`, `score`, `sensor_config`
+- plant/object/sheep name lists
 
 ### Team sensor configuration
 
@@ -182,6 +190,7 @@ Scoring uses absolute progress in meters, floored at zero:
 penalty = 1 * (maize_touched - maize_damaged)
         + 5 * maize_damaged
         + 5 * other_objects_touched
+        + sheep_penalty * sheep_touched      # sheep_penalty: 25 by default
 score = max(0, progress_m - penalty)
 ```
 
@@ -202,6 +211,7 @@ self-contained world into `<race_cache_dir>/<parameter-hash>/`:
   pushed hard, plus a physical collision border;
 - hay bales along the edges, flags, pavilions, static and walking spectators,
   trees, bushes, rocks and grass tufts;
+- sheep hidden in the maize that cross the track (see below);
 - the sun, fog, wind and the Yokohama2 sky asset (the GUI currently renders
   its built-in skybox; see below).
 
@@ -229,6 +239,49 @@ via `track_layout_out` in `sim.yaml`. The race border geometry comes
 from `scripts/race_track_geometry.py` and `scripts/race_track_border.py`;
 `scripts/generate_maize_field.py` is included as an imported helper module for
 the shared scene, terrain, actor and proxy helpers.
+
+### Track curves
+
+The centerline is a random sequence of straights and circular curves:
+
+| Setting | Default | Meaning |
+|---|---:|---|
+| `track_curve_density` | `4.0` | Mean number of curves per 100 m |
+| `track_curve_angle_min` / `_max` | `30` / `120` | Turn angle of one curve (deg, up to 180 = hairpin) |
+| `track_curve_radius_min` / `_max` | `6` / `20` | Curve radius (m) |
+
+`track_curve_density: 0.5` with 10–30° bends on a 30–60 m radius gives an
+almost straight track; `8` curves per 100 m with 90–180° on a 4.5–8 m radius
+gives dense hairpins. Every curve and straight is checked against the rest of
+the track: separate parts of the track stay at least two maize borders plus
+1.5 m apart, and the track never comes back to the start or finish area. The
+minimum radius is raised to the outer maize row distance + 1 m so that the
+inner rows fit into the tightest curve. Maize plants keep their spacing along
+the rows in curves. Settings that cannot be met (for example many long
+hairpins on a short track) stop the launch with an error. The launch log
+prints the number of curves, the sharpest turn and the smallest radius.
+
+### Sheep
+
+`num_sheep` sheep (default 1) wait hidden in the maize next to the track.
+Their crossing points are spread over the track after `sheep_min_distance`
+(default 100 m) and at least 25 m before the finish. When the robot
+approaches, a sheep walks onto the track so that it reaches the middle when
+the robot is about `sheep_trigger_distance` (default 6 m) away, estimated
+from the robot's speed along the track. It stands there, grazing, for
+`sheep_block_time` (default 5 s) and then walks on into the maize on the other
+side at `sheep_speed` (0.9 m/s). Each sheep crosses once. Touching a sheep
+costs `sheep_penalty` (default 25) points. The `acorn::SheepCrossing` world
+plugin drives the actors; an invisible proxy makes the sheep visible to the
+lidar.
+
+The sheep model in `models/acorn_sheep` is generated by
+`scripts/make_sheep_model.py`. Its walk and stand animations reuse the
+motion-capture clips of the human actor: the joint rotations are kept, the
+legs are scaled to sheep size and the front legs play the human leg motion
+half a gait cycle later, so diagonal legs move together. Neck, head and tail
+get procedural nodding, grazing and wagging. The script also writes
+`sheep.json` (origin height and walk cycle) that the generator reads.
 
 Scenery models (trees, pines, bushes, rocks, grass, hay bales) are stored as
 OBJ/MTL with extracted PNG textures rather than GLB. Gazebo Sim 6 (Fortress on

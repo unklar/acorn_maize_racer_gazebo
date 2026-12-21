@@ -27,7 +27,7 @@ def run_generator(cache_dir):
         "--seed", "123",
         "--track-length", "60",
         "--track-width", "1.0",
-        "--track-curve-amplitude", "15",
+        "--track-curve-density", "1.0",
         "--terrain-amplitude", "0.5",
         "--terrain-resolution", "8",
         "--border-rows", "1",

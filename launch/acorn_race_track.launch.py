@@ -76,8 +76,11 @@ RACE_ARGUMENTS = (
     ("seed", "--seed"),
     ("track_length", "--track-length"),
     ("track_width", "--track-width"),
-    ("track_curve_amplitude", "--track-curve-amplitude"),
-    ("track_curve_harmonics", "--track-curve-harmonics"),
+    ("track_curve_density", "--track-curve-density"),
+    ("track_curve_angle_min", "--track-curve-angle-min"),
+    ("track_curve_angle_max", "--track-curve-angle-max"),
+    ("track_curve_radius_min", "--track-curve-radius-min"),
+    ("track_curve_radius_max", "--track-curve-radius-max"),
     ("track_resolution", "--track-resolution"),
     ("track_lead_in", "--track-lead-in"),
     ("track_run_off", "--track-run-off"),
@@ -109,6 +112,12 @@ RACE_ARGUMENTS = (
     ("num_pavilions", "--num-pavilions"),
     ("num_spectators", "--num-spectators"),
     ("num_dynamic_spectators", "--num-dynamic-spectators"),
+    ("num_sheep", "--num-sheep"),
+    ("sheep_min_distance", "--sheep-min-distance"),
+    ("sheep_trigger_distance", "--sheep-trigger-distance"),
+    ("sheep_block_time", "--sheep-block-time"),
+    ("sheep_speed", "--sheep-speed"),
+    ("sheep_penalty", "--sheep-penalty"),
     ("num_trees", "--num-trees"),
     ("num_bushes", "--num-bushes"),
     ("num_rocks", "--num-rocks"),
@@ -222,7 +231,8 @@ def generate_launch_description():
             "--output-json", "true",
         ]
         for name, flag in RACE_ARGUMENTS:
-            cmd.extend([flag, str(cfg.get(name, ""))])
+            if name in cfg:
+                cmd.extend([flag, str(cfg[name])])
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
             sys.stderr.write(proc.stderr)
@@ -252,7 +262,11 @@ def generate_launch_description():
             f"{summary.get('finish_y', 0):.1f})  "
             f"robot spawn: ({spawn_x:.2f}, {spawn_y:.2f}, {spawn_z:.2f})"))
         log_track = LogInfo(msg=(
-            f"Race track summary: plants={summary.get('plants', 0)}, "
+            f"Race track summary: curves={summary.get('curves', '?')}, "
+            f"max_turn={summary.get('max_turn_deg', '?')} deg, "
+            f"min_radius={summary.get('min_radius', '?')} m, "
+            f"sheep={len(summary.get('sheep', []))}, "
+            f"plants={summary.get('plants', 0)}, "
             f"hay_bales={summary.get('hay_bales', 0)}, "
             f"scenery={summary.get('scenery', {})}"))
 
