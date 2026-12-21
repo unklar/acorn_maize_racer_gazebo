@@ -26,7 +26,9 @@ public:
   {
     const double rate = this->declare_parameter("rate", 25.0);
     timeout_ = this->declare_parameter("timeout", 0.5);
-    max_speed_ = this->declare_parameter("max_speed", 3.0);
+    const double requested_max_speed =
+      this->declare_parameter("max_speed", kSpeedLimit);
+    max_speed_ = std::min(requested_max_speed, kSpeedLimit);
     axis_length_ = this->declare_parameter("axis_length", 0.4);
     wheel_radius_ = this->declare_parameter("wheel_radius", 0.15);
     // Kept for launch-argument compatibility. Wheel commands and odometry are
@@ -46,7 +48,7 @@ public:
     if (rate <= 0.0) {
       throw std::invalid_argument("rate must be positive");
     }
-    if (max_speed_ <= 0.0) {
+    if (!std::isfinite(requested_max_speed) || requested_max_speed <= 0.0) {
       throw std::invalid_argument("max_speed must be positive");
     }
     if (wheel_radius_ <= 0.0) {
@@ -108,6 +110,7 @@ public:
   }
 
 private:
+  static constexpr double kSpeedLimit = 3.0;  // competition hard limit (m/s)
   static constexpr int kLeftFront = 0;
   static constexpr int kRightFront = 1;
   static constexpr int kLeftRear = 2;
@@ -116,10 +119,26 @@ private:
   void cmdCallback(const geometry_msgs::msg::Twist::ConstSharedPtr & msg)
   {
     // Convert body velocity m/s + rad/s directly to wheel joint rad/s.
-    const double linear = std::clamp(msg->linear.x, -max_speed_, max_speed_);
-    const double angular = msg->angular.z;
-    left_wheel_velocity_ = linear * wheel_scale_ - angular * turn_scale_;
-    right_wheel_velocity_ = linear * wheel_scale_ + angular * turn_scale_;
+    const double requested_linear =
+      std::isfinite(msg->linear.x) ? msg->linear.x : 0.0;
+    const double angular =
+      std::isfinite(msg->angular.z) ? msg->angular.z : 0.0;
+    const double linear = std::clamp(
+      requested_linear, -max_speed_, max_speed_);
+    double left = linear * wheel_scale_ - angular * turn_scale_;
+    double right = linear * wheel_scale_ + angular * turn_scale_;
+
+    // Also cap each wheel's ground-equivalent linear speed so turning cannot
+    // push an outer wheel beyond the 3 m/s competition limit.
+    const double max_wheel_speed =
+      std::max(std::abs(left), std::abs(right)) * wheel_radius_;
+    if (max_wheel_speed > max_speed_) {
+      const double scale = max_speed_ / max_wheel_speed;
+      left *= scale;
+      right *= scale;
+    }
+    left_wheel_velocity_ = left;
+    right_wheel_velocity_ = right;
     last_cmd_time_ = this->now();
   }
 
@@ -318,7 +337,7 @@ private:
   geometry_msgs::msg::TransformStamped odom_tf_;
 
   double timeout_{0.5};
-  double max_speed_{3.0};
+  double max_speed_{kSpeedLimit};
   double axis_length_{0.4};
   double wheel_radius_{0.15};
   double turning_adaptation_{0.95};

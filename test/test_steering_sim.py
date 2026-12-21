@@ -20,6 +20,7 @@ import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
+from sensor_msgs.msg import JointState
 
 try:
     import gz.transport as gz_transport
@@ -124,8 +125,12 @@ class SteeringRunner:
         self.actual = None
         self.actual_quat = None
         self.odom = None
+        self.odom_twist = None
+        self.joint_velocity = {}
         self.pub = self.node.create_publisher(Twist, "/cmd_vel", 10)
         self.node.create_subscription(Odometry, "/odom", self._odom_cb, 10)
+        self.node.create_subscription(
+            JointState, "/joint_states", self._joint_cb, 10)
         self.gz_node = None
         if gz_transport is not None:
             self.gz_node = gz_transport.Node()
@@ -145,6 +150,33 @@ class SteeringRunner:
         p = msg.pose.pose.position
         q = msg.pose.pose.orientation
         self.odom = (p.x, p.y, _yaw(q.x, q.y, q.z, q.w))
+        self.odom_twist = (msg.twist.twist.linear.x,
+                           msg.twist.twist.angular.z)
+
+    def _joint_cb(self, msg):
+        self.joint_velocity = {
+            name: (msg.velocity[i] if i < len(msg.velocity) else 0.0)
+            for i, name in enumerate(msg.name)}
+
+    def sample_command(self, linear, angular, duration):
+        msg = Twist()
+        msg.linear.x = float(linear)
+        msg.angular.z = float(angular)
+        end = time.monotonic() + duration
+        max_odom_linear = 0.0
+        max_wheel_speed = 0.0
+        while time.monotonic() < end:
+            self.pub.publish(msg)
+            rclpy.spin_once(self.node, timeout_sec=0.005)
+            if self.odom_twist is not None:
+                max_odom_linear = max(
+                    max_odom_linear, abs(self.odom_twist[0]))
+            if self.joint_velocity:
+                max_wheel_speed = max(
+                    max_wheel_speed,
+                    max(abs(v) for v in self.joint_velocity.values())
+                    * WHEEL_RADIUS)
+        return max_odom_linear, max_wheel_speed
 
     def spin(self, duration):
         end = time.monotonic() + duration
@@ -232,6 +264,38 @@ class SteeringSimTest(unittest.TestCase):
             "num_rocks:=0", "num_grass:=0", "num_hay_bales:=0",
             "num_sheep:=0",
         ])
+
+    def test_cmd_vel_speed_is_capped_at_three_mps(self):
+        log = self.tmp / "speed_cap.log"
+        args = [
+            "race_cache_dir:=" + str(self.tmp / "race_speed"),
+            "track_length:=80", "track_width:=4.0",
+            "track_curve_count:=2", "track_curve_angle_deg:=5",
+            "track_lead_in:=0.5", "spawn_back:=0.5",
+            "terrain_amplitude:=0.0", "terrain_resolution:=4.0",
+            "border_rows:=0", "max_speed:=10.0",
+            "border_physics_mode:=visual", "num_trees:=0",
+            "num_flags:=0", "num_pavilions:=0", "num_spectators:=0",
+            "num_dynamic_spectators:=0", "num_bushes:=0",
+            "num_rocks:=0", "num_grass:=0", "num_hay_bales:=0",
+        ]
+        with LaunchSession(log, "acorn_race_track.launch.py", args) as session:
+            runner = SteeringRunner(session)
+            try:
+                runner.spin(2.0)
+                odom_linear, wheel_speed = runner.sample_command(
+                    10.0, 0.0, 1.2)
+                self.assertLessEqual(odom_linear, 3.05)
+                self.assertGreater(odom_linear, 2.5)
+                self.assertLessEqual(wheel_speed, 3.05)
+                runner.stop()
+                runner.spin(0.2)
+                odom_linear, wheel_speed = runner.sample_command(
+                    10.0, 3.0, 1.2)
+                self.assertLessEqual(odom_linear, 3.05)
+                self.assertLessEqual(wheel_speed, 3.05)
+            finally:
+                runner.close()
 
 
 if __name__ == "__main__":
